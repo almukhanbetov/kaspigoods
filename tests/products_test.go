@@ -49,7 +49,6 @@ func TestProducts_DeferredPublishInTransaction(t *testing.T) {
 	f.mustBind(cat, req, ca{required: true})
 	ctx := context.Background()
 
-
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SET CONSTRAINTS products_publish_validate DEFERRED`); err != nil {
 			return err

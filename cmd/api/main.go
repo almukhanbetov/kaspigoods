@@ -45,8 +45,12 @@ func run(log *slog.Logger) error {
 	defer pool.Close()
 
 	srv := &http.Server{
-		Addr:         cfg.HTTP.Addr,
-		Handler:      handler.NewRouter(pool, version, log),
+		Addr: cfg.HTTP.Addr,
+		Handler: handler.NewRouter(pool, version, log, handler.Options{
+			BootstrapToken: cfg.AdminBootstrapToken,
+			PublicRead:     cfg.HTTP.PublicRead,
+			MaxUploadBytes: cfg.HTTP.MaxUploadMB << 20,
+		}),
 		ReadTimeout:  cfg.HTTP.ReadTimeout,
 		WriteTimeout: cfg.HTTP.WriteTimeout,
 	}

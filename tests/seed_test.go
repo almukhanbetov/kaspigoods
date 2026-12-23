@@ -112,13 +112,13 @@ func TestSeeds_UnitConversions(t *testing.T) {
 		return scalar[string](t, pool, `SELECT trim_scale(v.value_numeric)::text FROM product_attribute_values v
 		  JOIN products p ON p.id = v.product_id JOIN attributes a ON a.id = v.attribute_id WHERE p.sku = $1 AND a.code = $2`, sku, attr)
 	}
-	require.Equal(t, "1.35", val("DEMO-LAPTOP-001", "demo.weight"))           // 1350 g → kg
-	require.Equal(t, "1024", val("DEMO-LAPTOP-001", "demo.ssd_size"))         // 1 TB → GB
-	require.Equal(t, "5000", val("DEMO-PHONE-002", "demo.battery_capacity"))  // 5 Ah → mAh
-	require.Equal(t, "201", val("DEMO-FRIDGE-001", "demo.dim_height"))        // 2010 mm → cm
-	require.Equal(t, "210", val("DEMO-SOFA-002", "demo.dim_width"))           // 2100 mm → cm
-	require.Equal(t, "220", val("DEMO-FAUC-001", "demo.spout_length"))        // 22 cm → mm
-	require.Equal(t, "30", val("DEMO-MIX-002", "demo.package_weight"))        // 30000 g → kg
+	require.Equal(t, "1.35", val("DEMO-LAPTOP-001", "demo.weight"))          // 1350 g → kg
+	require.Equal(t, "1024", val("DEMO-LAPTOP-001", "demo.ssd_size"))        // 1 TB → GB
+	require.Equal(t, "5000", val("DEMO-PHONE-002", "demo.battery_capacity")) // 5 Ah → mAh
+	require.Equal(t, "201", val("DEMO-FRIDGE-001", "demo.dim_height"))       // 2010 mm → cm
+	require.Equal(t, "210", val("DEMO-SOFA-002", "demo.dim_width"))          // 2100 mm → cm
+	require.Equal(t, "220", val("DEMO-FAUC-001", "demo.spout_length"))       // 22 cm → mm
+	require.Equal(t, "30", val("DEMO-MIX-002", "demo.package_weight"))       // 30000 g → kg
 }
 
 func TestSeeds_SearchDocumentFilters(t *testing.T) {

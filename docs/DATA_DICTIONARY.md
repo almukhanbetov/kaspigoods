@@ -1,8 +1,8 @@
 # KASPIGOODS — словарь данных
 
-> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 14, 2026-12-23 17:59 UTC). Не редактировать вручную.
+> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 16, 2026-12-23 18:37 UTC). Не редактировать вручную.
 
-Таблиц: 51
+Таблиц: 52
 
 ## `api_clients`
 
@@ -345,6 +345,31 @@ Closure table: все пары предок-потомок с глубиной; 
 | `code` | `text` | NOT NULL |  |  |
 | `names` | `jsonb` | NOT NULL |  |  |
 | `is_active` | `boolean` | NOT NULL | true |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `external_categories`
+
+Узлы внешних классификаторов как есть (код, родитель, названия по языкам, путь); основа для сопоставления и принятия во внутреннее дерево
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `external_code` | `text` | NOT NULL |  |  |
+| `parent_code` | `text` |  |  |  |
+| `names` | `jsonb` | NOT NULL | '{}'::jsonb | Названия по языкам источника: {"ru": "...", "en": "...", "kk": "..."} |
+| `path_codes` | `text[]` | NOT NULL | '{}'::text[] | Коды предков от корня до узла включительно |
+| `level` | `smallint` | NOT NULL | 0 |  |
+| `is_leaf` | `boolean` | NOT NULL | true |  |
+| `sort_order` | `integer` | NOT NULL | 0 |  |
+| `extra` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `payload_sha256` | `bytea` |  |  |  |
+| `raw_import_record_id` | `bigint` |  |  |  |
+| `last_import_job_id` | `bigint` |  |  |  |
+| `is_present_in_source` | `boolean` | NOT NULL | true | false — узел отсутствует в последней полной выгрузке источника |
+| `first_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `last_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 

@@ -6,6 +6,10 @@
 //	importer partitions [months]
 //	importer check
 //	importer stats
+//	importer categories import|match|adopt|mappings|confirm|reject|confirm-placement|tree|stats|job
+//	importer kaspi categories|attributes
+//	importer clients create|list|revoke
+//	importer translations export|import
 package main
 
 import (
@@ -33,7 +37,10 @@ const usage = `usage:
   importer partitions [months]         create monthly partitions ahead (default: 12)
   importer check                       integrity checks (closure, publishable products, demo marking)
   importer stats                       catalog row counts by data source
-  importer import ...                  catalog import (STAGE 03+)`
+  importer categories ...              classifier import, matching, adoption, review (see: importer categories)
+  importer kaspi categories|attributes Kaspi classifier API (GET only; fixtures without KASPI_API_TOKEN)
+  importer clients create|list|revoke  admin API tokens
+  importer translations export|import  kk/en translation exchange (CSV)`
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -90,8 +97,14 @@ func run(args []string) error {
 		return check(ctx, pool)
 	case "stats":
 		return stats(ctx, pool)
-	case "import":
-		return errors.New("import engine is implemented in STAGE 03-07; Kaspi token: set KASPI_API_TOKEN (see docs/KASPI_API_INTEGRATION.md)")
+	case "categories":
+		return categoriesCmd(ctx, pool, args[1:])
+	case "kaspi":
+		return kaspiCmd(ctx, pool, cfg.Kaspi, args[1:])
+	case "clients":
+		return clientsCmd(ctx, pool, args[1:])
+	case "translations":
+		return translationsCmd(ctx, pool, args[1:])
 	default:
 		fmt.Println(usage)
 		return fmt.Errorf("unknown command %q", args[0])
@@ -199,6 +212,19 @@ func check(ctx context.Context, pool *pgxpool.Pool) error {
 		{"barcodes with invalid check digit", `SELECT count(*) FROM product_barcodes WHERE check_digit_valid = false`},
 		{"products without default variant", `SELECT count(*) FROM products p WHERE NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_default)`},
 		{"orphan external_identifiers (category)", `SELECT count(*) FROM external_identifiers e WHERE e.entity_type='category' AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = e.entity_id)`},
+		{"external categories: level/path differ from parent links", `
+		  WITH RECURSIVE t AS (
+		    SELECT data_source_id, external_code, ARRAY[external_code] AS path FROM external_categories WHERE parent_code IS NULL
+		    UNION ALL
+		    SELECT e.data_source_id, e.external_code, t.path || e.external_code
+		    FROM external_categories e JOIN t ON e.data_source_id = t.data_source_id AND e.parent_code = t.external_code)
+		  SELECT (SELECT count(*) FROM external_categories) - (SELECT count(*) FROM t JOIN external_categories e
+		    ON e.data_source_id = t.data_source_id AND e.external_code = t.external_code AND e.path_codes = t.path
+		    AND e.level = cardinality(t.path) - 1)`},
+		{"confirmed exact mappings without external identifier", `SELECT count(*) FROM category_external_mappings m
+		  WHERE m.status = 'confirmed' AND m.mapping_type = 'exact' AND NOT EXISTS (SELECT 1 FROM external_identifiers x
+		    WHERE x.data_source_id = m.data_source_id AND x.entity_type = 'category' AND x.external_id = m.external_code
+		      AND x.entity_id = m.category_id)`},
 	}
 	failed := 0
 	for _, c := range checks {

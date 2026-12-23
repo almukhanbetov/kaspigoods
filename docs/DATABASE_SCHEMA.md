@@ -949,3 +949,17 @@ SELECT * FROM (
 | `api_clients` с ролью | + `permissions text[]`, `auth_type` (api_token/oidc), `token_sha256`, `token_prefix`, `oidc_issuer`, `oidc_subject`; функции `role_permissions()`, `api_client_effective_permissions()` | Решение №4 + задел под JWT/OIDC |
 | Блокировка дерева в row-триггере | Миграция 00013: advisory lock на уровне оператора (`categories_tree_lock`) до взятия строковых блокировок | Исключает deadlock при конкурентных перемещениях |
 | — | Миграция 00014: частичные индексы по `import_job_id` в `price_history`, `source_volume_snapshots`, `sync_checkpoints` | Тест «каждый FK покрыт индексом» |
+
+## 11. Изменения STAGE 03 — внешние классификаторы
+
+| Объект | Назначение |
+|---|---|
+| `external_categories` (52-я таблица, миграция 00015) | Узлы внешнего классификатора как есть: `(data_source_id, external_code)` уникальны, `parent_code` — составной FK на ту же таблицу (DEFERRABLE), `names` по языкам, `path_codes`, `level`, `is_leaf`, `is_present_in_source`, ссылка на `raw_import_records`. Циклы отклоняются триггером уровня оператора `EXTERNAL_CATEGORY_CYCLE`. |
+| FK `category_external_mappings (data_source_id, external_code) → external_categories` | Сопоставление всегда указывает на реальный внешний узел. |
+| `category_data_classes` (представление) | `demo` — источник `is_demo`; `system` — служебный узел; `unconfirmed` — реальный источник, размещение не подтверждено; `real` — подтверждено оператором. |
+| `catalog_normalize_title(text)` + GIN-триграммный индекс | Нормализованное название: регистр, ё→е, пунктуация, союзы. |
+| `catalog_stem_title(text, locale)` + индекс (миграция 00016) | Основы слов по Snowball (ru, en; для kk — `simple`). |
+| `catalog_match_external_categories(source, min_similarity, top, include_demo)` | Сопоставитель: `exact_code` (1.0) → `exact_title` (0.90) → `normalized_title` (0.85, по основам слов — 0.82) → `fuzzy_title` (0.8 × similarity) → `parent_path` (0.97 / +0.10, если родитель уже сопоставлен). Пишет только `proposed`, лучшие 3 на узел. |
+| Источники `google_product_taxonomy` (file_import) и `kaspi_fixtures` (demo) | Вторые добавлены, чтобы фикстуры Kaspi никогда не смешивались с `kaspi_api`. |
+
+Почему отдельная таблица, а не строки `category_external_mappings` со статусом `unmapped`: сопоставление — это связь многие-ко-многим (один внешний узел, несколько кандидатов). Названия по языкам, родитель, присутствие в источнике и хеш выгрузки относятся к самому узлу. Если хранить их в сопоставлениях, они дублировались бы по всем кандидатам и не давали бы проверить дерево источника (родители и циклы) до сопоставления.

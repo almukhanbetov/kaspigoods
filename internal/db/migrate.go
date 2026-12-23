@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"kaspigoods/migrations"
@@ -33,7 +33,9 @@ func NewMigrator(pool *pgxpool.Pool) (*Migrator, error) {
 func (m *Migrator) Close() error { return m.db.Close() }
 
 // Up applies all pending migrations.
-func (m *Migrator) Up(ctx context.Context) ([]*goose.MigrationResult, error) { return m.provider.Up(ctx) }
+func (m *Migrator) Up(ctx context.Context) ([]*goose.MigrationResult, error) {
+	return m.provider.Up(ctx)
+}
 
 // UpTo applies migrations up to and including version.
 func (m *Migrator) UpTo(ctx context.Context, v int64) ([]*goose.MigrationResult, error) {

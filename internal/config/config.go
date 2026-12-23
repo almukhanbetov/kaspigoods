@@ -24,6 +24,9 @@ type HTTP struct {
 	ReadTimeout     time.Duration `env:"HTTP_READ_TIMEOUT" envDefault:"15s"`
 	WriteTimeout    time.Duration `env:"HTTP_WRITE_TIMEOUT" envDefault:"30s"`
 	ShutdownTimeout time.Duration `env:"HTTP_SHUTDOWN_TIMEOUT" envDefault:"20s"`
+	// PublicRead: catalog read endpoints without a token; false requires catalog:read.
+	PublicRead  bool  `env:"API_PUBLIC_READ" envDefault:"true"`
+	MaxUploadMB int64 `env:"API_MAX_UPLOAD_MB" envDefault:"64"`
 }
 
 // Kaspi holds settings of the read-only Kaspi classification API client.
@@ -31,6 +34,7 @@ type Kaspi struct {
 	BaseURL     string  `env:"KASPI_API_BASE_URL" envDefault:"https://kaspi.kz"`
 	Token       string  `env:"KASPI_API_TOKEN"`
 	Mode        string  `env:"KASPI_MODE" envDefault:"auto"` // auto | api | fixtures
+	FixturesDir string  `env:"KASPI_FIXTURES_DIR" envDefault:"data/raw/kaspi/fixtures"`
 	RPS         float64 `env:"KASPI_RPS" envDefault:"1"`
 	Concurrency int     `env:"KASPI_CONCURRENCY" envDefault:"1"`
 	MaxRetries  int     `env:"KASPI_MAX_RETRIES" envDefault:"5"`

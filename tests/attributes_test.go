@@ -37,11 +37,11 @@ func TestAttributes_Inheritance(t *testing.T) {
 	localOnly := f.attribute("i.root_only", "string", "")
 	voltage := f.attribute("i.voltage", "integer", "v")
 
-	f.mustBind(root, warranty, ca{})                  // наследуется всеми
-	f.mustBind(root, localOnly, ca{noInherit: true})  // только у root
-	f.mustBind(mid, voltage, ca{required: true})      // наследуется mid и ниже
-	f.mustBind(leaf, warranty, ca{required: true})    // переопределение: у leaf гарантия обязательна
-	f.mustBind(other, voltage, ca{excluded: true})    // исключение для ветви other
+	f.mustBind(root, warranty, ca{})                 // наследуется всеми
+	f.mustBind(root, localOnly, ca{noInherit: true}) // только у root
+	f.mustBind(mid, voltage, ca{required: true})     // наследуется mid и ниже
+	f.mustBind(leaf, warranty, ca{required: true})   // переопределение: у leaf гарантия обязательна
+	f.mustBind(other, voltage, ca{excluded: true})   // исключение для ветви other
 
 	require.Equal(t, map[int64]bool{warranty: false, localOnly: false}, effective(t, f, root))
 	require.Equal(t, map[int64]bool{warranty: false, voltage: true}, effective(t, f, mid))
@@ -169,11 +169,11 @@ func TestAttributes_ValidationRules(t *testing.T) {
 		valid bool
 	}{
 		{width, "integer", "value_integer", 205, true},
-		{width, "integer", "value_integer", 100, false},  // < min
-		{width, "integer", "value_integer", 400, false},  // > max
-		{width, "integer", "value_integer", 207, false},  // шаг 5
+		{width, "integer", "value_integer", 100, false}, // < min
+		{width, "integer", "value_integer", 400, false}, // > max
+		{width, "integer", "value_integer", 207, false}, // шаг 5
 		{code, "string", "value_string", "AB-12", true},
-		{code, "string", "value_string", "ab-12", false},     // pattern
+		{code, "string", "value_string", "ab-12", false},      // pattern
 		{code, "string", "value_string", "ABCDEFGHIJ", false}, // max_length
 		{rel, "date", "value_date", "2024-05-01", true},
 		{rel, "date", "value_date", "1999-12-31", false},

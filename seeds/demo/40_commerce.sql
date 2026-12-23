@@ -42,6 +42,12 @@ SELECT refresh_product_search_document(id) FROM products WHERE sku LIKE 'DEMO-%'
 -- Пример механизма сопоставления внешнего классификатора (демо-источник, вымышленные внешние коды):
 --  * подтверждённое 1:1 (как будет при импорте плоского классификатора Kaspi);
 --  * автоматическое предложение (fuzzy_title) — ожидает подтверждения оператором.
+INSERT INTO external_categories (data_source_id, external_code, names, level, path_codes)
+VALUES (pg_temp.cur_src(), 'DEMO-EXT - Smartphones', '{"ru":"Смартфоны"}', 0, ARRAY['DEMO-EXT - Smartphones']),
+       (pg_temp.cur_src(), 'DEMO-EXT - Travel adapters', '{"ru":"Переходники для путешествий"}', 0, ARRAY['DEMO-EXT - Travel adapters'])
+ON CONFLICT (data_source_id, external_code) DO UPDATE SET path_codes = EXCLUDED.path_codes
+  WHERE external_categories.path_codes IS DISTINCT FROM EXCLUDED.path_codes;
+
 INSERT INTO category_external_mappings (data_source_id, external_code, external_title, category_id, mapping_type, status,
        match_method, confidence, evidence, confirmed_by, confirmed_at)
 SELECT pg_temp.cur_src(), x.code, x.title, c.id, 'exact', x.status, x.method, x.conf, x.ev::jsonb,
@@ -54,3 +60,10 @@ FROM (VALUES
 ) AS x(code, title, cat, status, method, conf, ev)
 JOIN categories c ON c.code = x.cat
 ON CONFLICT (data_source_id, external_code, category_id) DO NOTHING;
+
+-- подтверждённое точное сопоставление фиксируется внешним идентификатором (как делает оператор/импорт)
+INSERT INTO external_identifiers (data_source_id, entity_type, external_id, entity_id)
+SELECT m.data_source_id, 'category', m.external_code, m.category_id
+FROM category_external_mappings m
+WHERE m.data_source_id = pg_temp.cur_src() AND m.status = 'confirmed' AND m.mapping_type = 'exact'
+ON CONFLICT (data_source_id, entity_type, external_id) DO NOTHING;

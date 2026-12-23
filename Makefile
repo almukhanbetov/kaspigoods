@@ -10,7 +10,8 @@ IMPORTER := $(GO) run ./cmd/importer
 
 .PHONY: help up down db-shell logs build test test-unit test-integration vet fmt \
         migrate-up migrate-down migrate-redo migrate-reset migrate-status migrate-cycle \
-        seed seed-reference seed-demo check stats dict reset-db api docker-build
+        seed seed-reference seed-demo check stats dict reset-db api docker-build \
+        fetch-google classifier-google kaspi-categories kaspi-attributes classifier-stats
 
 help: ## список целей
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -61,6 +62,23 @@ stats: ## статистика по источникам
 
 reset-db: ## пересоздать схему: reset + up + seed
 	$(IMPORTER) migrate reset && $(IMPORTER) migrate up && $(IMPORTER) seed all
+
+# --- STAGE 03: классификатор ---
+fetch-google: ## скачать Google Product Taxonomy (ru, en) в data/raw/google_taxonomy
+	./scripts/fetch_google_taxonomy.sh
+
+classifier-google: ## импорт Google Product Taxonomy: полная выгрузка, сопоставление, принятие (неподтверждённые)
+	$(IMPORTER) categories import --source google_product_taxonomy --format google --full --match --adopt \
+	  data/raw/google_taxonomy/taxonomy-with-ids.ru-RU.txt data/raw/google_taxonomy/taxonomy-with-ids.en-US.txt
+
+kaspi-categories: ## категории Kaspi (API при KASPI_API_TOKEN, иначе демо-фикстуры) + сопоставление
+	$(IMPORTER) kaspi categories --match
+
+kaspi-attributes: ## характеристики и значения Kaspi в raw_import_records (подготовка STAGE 04)
+	$(IMPORTER) kaspi attributes --values
+
+classifier-stats: ## покрытие классификатора: классы данных, переводы, очередь сопоставлений
+	$(IMPORTER) categories stats
 
 dict: ## сгенерировать docs/DATA_DICTIONARY.md из БД
 	./scripts/gen_data_dictionary.sh > docs/DATA_DICTIONARY.md

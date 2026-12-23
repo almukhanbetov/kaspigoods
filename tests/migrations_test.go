@@ -10,7 +10,7 @@ import (
 	"kaspigoods/internal/db"
 )
 
-// Таблицы, которые должны существовать после всех миграций (51).
+// Таблицы, которые должны существовать после всех миграций: 51 (STAGE 02) + external_categories (STAGE 03).
 var expectedTables = []string{
 	"languages", "data_sources",
 	"categories", "category_translations", "category_closure", "category_external_mappings",
@@ -25,6 +25,7 @@ var expectedTables = []string{
 	"data_sources", "external_identifiers", "import_jobs", "import_batches", "import_errors",
 	"sync_checkpoints", "raw_import_records", "catalog_audit_logs",
 	"source_volume_snapshots", "api_clients",
+	"external_categories",
 }
 
 // schemaObjects counts our own objects (extension-owned objects such as pg_stat_statements are excluded).
@@ -51,14 +52,14 @@ func TestMigrations_AllTablesExist(t *testing.T) {
 	for _, tbl := range expectedTables {
 		uniq[tbl] = true
 	}
-	require.Len(t, uniq, 51)
+	require.Len(t, uniq, 52)
 	for tbl := range uniq {
 		var ok bool
 		require.NoError(t, pool.QueryRow(context.Background(), `SELECT to_regclass('public.' || $1) IS NOT NULL`, tbl).Scan(&ok))
 		require.True(t, ok, "table %s is missing", tbl)
 	}
 	tables, functions, views, triggers := schemaObjects(t, pool)
-	require.Equal(t, 51, tables)
+	require.Equal(t, 52, tables)
 	t.Logf("schema: %d tables, %d functions, %d views, %d triggers", tables, functions, views, triggers)
 }
 
@@ -73,7 +74,7 @@ func TestMigrations_FullCycle(t *testing.T) {
 	_, err = m.Up(ctx)
 	require.NoError(t, err)
 	tables, functions, views, triggers := schemaObjects(t, pool)
-	require.Equal(t, 51, tables)
+	require.Equal(t, 52, tables)
 
 	_, err = m.DownTo(ctx, 0)
 	require.NoError(t, err)
