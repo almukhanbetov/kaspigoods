@@ -1,0 +1,29 @@
+# секреты
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+/secrets/
+
+# сборка
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# данные (кроме fixtures и README)
+/data/raw/*
+!/data/raw/kaspi/
+/data/raw/kaspi/*
+!/data/raw/kaspi/fixtures/
+/data/processed/*
+!/data/**/.gitkeep
+!/data/**/README.md
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store

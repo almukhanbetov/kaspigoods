@@ -1,0 +1,31 @@
+-- Страны ISO 3166-1 (основные страны происхождения товаров). Источник: reference.
+INSERT INTO countries AS c (code, iso3, numeric_code, names) VALUES
+  ('KZ','KAZ',398,'{"ru":"Казахстан","kk":"Қазақстан","en":"Kazakhstan"}'),
+  ('RU','RUS',643,'{"ru":"Россия","kk":"Ресей","en":"Russia"}'),
+  ('CN','CHN',156,'{"ru":"Китай","kk":"Қытай","en":"China"}'),
+  ('KR','KOR',410,'{"ru":"Республика Корея","kk":"Корея Республикасы","en":"Republic of Korea"}'),
+  ('JP','JPN',392,'{"ru":"Япония","kk":"Жапония","en":"Japan"}'),
+  ('US','USA',840,'{"ru":"США","kk":"АҚШ","en":"United States"}'),
+  ('DE','DEU',276,'{"ru":"Германия","kk":"Германия","en":"Germany"}'),
+  ('TR','TUR',792,'{"ru":"Турция","kk":"Түркия","en":"Türkiye"}'),
+  ('UZ','UZB',860,'{"ru":"Узбекистан","kk":"Өзбекстан","en":"Uzbekistan"}'),
+  ('KG','KGZ',417,'{"ru":"Кыргызстан","kk":"Қырғызстан","en":"Kyrgyzstan"}'),
+  ('BY','BLR',112,'{"ru":"Беларусь","kk":"Беларусь","en":"Belarus"}'),
+  ('IT','ITA',380,'{"ru":"Италия","kk":"Италия","en":"Italy"}'),
+  ('FR','FRA',250,'{"ru":"Франция","kk":"Франция","en":"France"}'),
+  ('PL','POL',616,'{"ru":"Польша","kk":"Польша","en":"Poland"}'),
+  ('VN','VNM',704,'{"ru":"Вьетнам","kk":"Вьетнам","en":"Viet Nam"}'),
+  ('IN','IND',356,'{"ru":"Индия","kk":"Үндістан","en":"India"}'),
+  ('GB','GBR',826,'{"ru":"Великобритания","kk":"Ұлыбритания","en":"United Kingdom"}'),
+  ('ES','ESP',724,'{"ru":"Испания","kk":"Испания","en":"Spain"}'),
+  ('TW','TWN',158,'{"ru":"Тайвань","kk":"Тайвань","en":"Taiwan"}'),
+  ('TH','THA',764,'{"ru":"Таиланд","kk":"Таиланд","en":"Thailand"}'),
+  ('MY','MYS',458,'{"ru":"Малайзия","kk":"Малайзия","en":"Malaysia"}'),
+  ('ID','IDN',360,'{"ru":"Индонезия","kk":"Индонезия","en":"Indonesia"}'),
+  ('CZ','CZE',203,'{"ru":"Чехия","kk":"Чехия","en":"Czechia"}'),
+  ('SE','SWE',752,'{"ru":"Швеция","kk":"Швеция","en":"Sweden"}'),
+  ('FI','FIN',246,'{"ru":"Финляндия","kk":"Финляндия","en":"Finland"}'),
+  ('BD','BGD',50, '{"ru":"Бангладеш","kk":"Бангладеш","en":"Bangladesh"}'),
+  ('AE','ARE',784,'{"ru":"ОАЭ","kk":"БАӘ","en":"United Arab Emirates"}')
+ON CONFLICT (code) DO UPDATE SET iso3 = EXCLUDED.iso3, numeric_code = EXCLUDED.numeric_code, names = EXCLUDED.names
+WHERE (c.iso3, c.numeric_code, c.names) IS DISTINCT FROM (EXCLUDED.iso3, EXCLUDED.numeric_code, EXCLUDED.names);
