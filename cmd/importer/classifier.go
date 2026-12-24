@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -433,7 +434,7 @@ func clientsCmd(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 		if *name == "" {
 			return errors.New("--name required")
 		}
-		if _, ok := domain.RolePermissions[domain.Role(*role)]; !ok {
+		if !slices.Contains(domain.ClientRoles, domain.Role(*role)) {
 			return fmt.Errorf("unknown role %q", *role)
 		}
 		var extra []domain.Permission

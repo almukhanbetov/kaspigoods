@@ -146,7 +146,7 @@ func (h ProductImport) Import(c *gin.Context) {
 		badRequest(c, "field \"dry_run\" must be true or false")
 		return
 	}
-	o.DryRun, o.Actor, o.FileName, o.Lang = dry, "api_client:"+p.Name, name, h.lang(c)
+	o.DryRun, o.Actor, o.FileName, o.Lang = dry, p.Actor(), name, h.lang(c)
 	if !dry && c.PostForm("confirm_token") != o.ConfirmToken(wb.SHA256) {
 		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": "dry_run_required",
 			"message": "run the check (dry run) of this file with the same settings first"})

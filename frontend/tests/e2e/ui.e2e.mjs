@@ -1,6 +1,7 @@
 // Сквозная проверка UI в настоящем браузере (Chrome через playwright-core).
 //
-//   KG_UI_URL=http://127.0.0.1:3001 KG_UI_TOKEN=<admin token> CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
+//   KG_UI_URL=http://127.0.0.1:3001 KG_UI_LOGIN=<логин admin> KG_UI_PASSWORD=<пароль> \
+//   KG_UI_TOKEN=<API-токен admin для сверки данных> CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 //
 // Сценарий работает с рабочей БД через UI и API: создаёт ДЕМО-товар (источник demo, SKU DEMO-UI-E2E-<время>),
 // меняет его категорию и проверяет сохранение в PostgreSQL. Другие данные не изменяются; импорт выполняется
@@ -11,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
+import { signIn } from "./login.mjs";
 
 const URL = process.env.KG_UI_URL ?? "http://127.0.0.1:3001";
 const ADMIN = `${URL}/admin`; // интерфейс управления (STAGE 04D: перенесён в /admin)
@@ -39,15 +41,11 @@ before(async () => {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "ru-RU" });
   page = await ctx.newPage();
+  await signIn(page, URL);
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && errors.push(`console: ${m.text()}`));
   // HTTP-ошибки с адресом; 422 — ожидаемый отказ БД при нарушении правила категории (проверяется отдельно)
   page.on("response", (r) => r.status() >= 400 && r.status() !== 422 && errors.push(`http ${r.status()} ${r.url()}`));
-  await page.goto(URL);
-  await page.evaluate(([t]) => {
-    localStorage.setItem("kaspigoods.token", t);
-    localStorage.setItem("kaspigoods.lang", "ru");
-  }, [TOKEN]);
 });
 
 after(async () => {
@@ -65,7 +63,7 @@ test("Главная: статистика совпадает с API", async () 
   assert.ok(text.includes(`Характеристики${o.attributes}`), "число характеристик");
   assert.ok(text.includes(`Товары${o.products}`), "число товаров");
   assert.ok(raw.includes("Последние операции импорта"));
-  await page.getByText("ui-local-admin").or(page.getByText(/admin/)).first().waitFor();
+  await page.getByTestId("account").waitFor();
   await shot("01-dashboard");
 });
 
@@ -233,7 +231,7 @@ test("Остальные разделы открываются без ошибо
     ["/sources", "google_product_taxonomy"],
     ["/mappings", "Сопоставление категорий"],
     ["/units", "Пересчёт"],
-    ["/settings", "Токен администратора"],
+    ["/settings", "Активные сессии"],
   ]) {
     await page.goto(`${ADMIN}${path}`);
     await page.getByText(text).first().waitFor({ timeout: 15000 });

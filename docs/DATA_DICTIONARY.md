@@ -1,8 +1,72 @@
 # KASPIGOODS — словарь данных
 
-> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 18, 2026-12-24 18:07 UTC). Не редактировать вручную.
+> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 19, 2026-12-24 19:13 UTC). Не редактировать вручную.
 
-Таблиц: 63
+Таблиц: 67
+
+## `admin_auth_events`
+
+Журнал авторизации: входы, отказы, выходы, отзыв сессий, изменения учётных записей; паролей и токенов нет
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `occurred_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `event` | `text` | NOT NULL |  |  |
+| `user_id` | `bigint` |  |  |  |
+| `login` | `text` |  |  | Логин существующей учётной записи; введённый неизвестный логин не записывается |
+| `session_id` | `bigint` |  |  |  |
+| `ip` | `text` |  |  |  |
+| `user_agent` | `text` |  |  |  |
+| `actor` | `text` | NOT NULL |  |  |
+| `details` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+
+## `admin_login_attempts`
+
+Неудачные попытки входа за последние сутки: ограничение по логину и адресу
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `login_sha256` | `bytea` | NOT NULL |  | Хеш введённого логина: в поле могли ошибочно ввести пароль |
+| `ip_key` | `text` | NOT NULL |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `admin_sessions`
+
+Серверные сессии: SHA-256 токена из HttpOnly-cookie, срок, простой, отзыв
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `user_id` | `bigint` | NOT NULL |  |  |
+| `token_sha256` | `bytea` | NOT NULL |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `last_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `expires_at` | `timestamp with time zone` | NOT NULL |  |  |
+| `ip` | `text` |  |  |  |
+| `user_agent` | `text` |  |  |  |
+| `revoked_at` | `timestamp with time zone` |  |  |  |
+| `revoke_reason` | `text` |  |  |  |
+
+## `admin_users`
+
+Учётные записи интерфейса управления: логин, роль, дополнительные полномочия, Argon2id-хеш пароля
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `login` | `text` | NOT NULL |  |  |
+| `display_name` | `text` | NOT NULL |  |  |
+| `role` | `text` | NOT NULL |  |  |
+| `permissions` | `text[]` | NOT NULL | '{}'::text[] | Дополнительные полномочия сверх роли (role_permissions()); назначаются только явно |
+| `password_hash` | `text` | NOT NULL |  | PHC-строка Argon2id с солью; открытый пароль не хранится |
+| `password_changed_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `is_active` | `boolean` | NOT NULL | true |  |
+| `last_login_at` | `timestamp with time zone` |  |  |  |
+| `created_by` | `text` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
 ## `api_clients`
 

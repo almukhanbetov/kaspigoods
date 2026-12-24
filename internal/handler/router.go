@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"kaspigoods/internal/adminauth"
 	"kaspigoods/internal/apiauth"
 	"kaspigoods/internal/catalog"
 	"kaspigoods/internal/classifier"
@@ -24,6 +25,10 @@ type Options struct {
 	PublicRead bool
 	// MaxUploadBytes limits import uploads (default 64 MiB).
 	MaxUploadBytes int64
+	// SessionTTL and SessionIdle limit administrator sessions (defaults 12h and 2h).
+	SessionTTL, SessionIdle time.Duration
+	// SecureCookies: the session cookie is sent over HTTPS only (always on in production).
+	SecureCookies bool
 	// Translator is the machine translation provider (nil: only dry runs of /admin/translations/machine).
 	Translator translate.Provider
 }
@@ -34,20 +39,24 @@ type Options struct {
 //	/api/v1/sources, /api/v1/categories[/tree|/:ref|/:ref/children|/:ref/attributes|/:ref/filters], /api/v1/classifier/stats
 //	/api/v1/attributes[/:ref|/:ref/options], /api/v1/attribute-groups, /api/v1/units[/convert], /api/v1/products
 //	/api/v1/overview, /api/v1/brands, /manufacturers, /sellers, /countries, /data-sources (catalog management UI)
-//	/api/v1/admin/... (Bearer token with role permissions)
+//	/api/v1/auth/login, /logout, /me, /password, /sessions (administrator accounts)
+//	/api/v1/admin/... (session cookie or Bearer token, role permissions)
 func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options) *gin.Engine {
 	if opt.MaxUploadBytes <= 0 {
 		opt.MaxUploadBytes = 64 << 20
 	}
 	r := gin.New()
+	// client addresses (login throttling, log) are taken from X-Forwarded-For only when a local proxy sent it
+	_ = r.SetTrustedProxies([]string{"127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"})
 	r.Use(gin.Recovery(), requestLogger(log))
 	h := Health{Pool: pool, Version: version}
 	r.GET("/health", h.Live)
 	r.GET("/health/ready", h.Ready)
 
 	store := &classifier.Store{Pool: pool}
-	auth := apiauth.Authenticator{Pool: pool, Bootstrap: opt.BootstrapToken}
-	need := func(p domain.Permission) gin.HandlerFunc { return RequirePermission(auth, log, p) }
+	auth := Auth{Tokens: apiauth.Authenticator{Pool: pool, Bootstrap: opt.BootstrapToken},
+		Users: &adminauth.Store{Pool: pool, TTL: opt.SessionTTL, Idle: opt.SessionIdle}, Log: log, Secure: opt.SecureCookies}
+	need := auth.Require
 
 	v1 := r.Group("/api/v1")
 	v1.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store") })
@@ -87,7 +96,19 @@ func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options
 	read.GET("/categories/:ref/stats", mg.CategoryStats)
 
 	adm := Admin{Store: store, Log: log, MaxUploadBytes: opt.MaxUploadBytes, Translator: opt.Translator}
-	a := v1.Group("/admin")
+
+	// administrator accounts: login, password and sessions
+	au := v1.Group("/auth")
+	au.POST("/login", auth.Login)
+	au.POST("/logout", auth.Logout)
+	au.GET("/me", auth.Authenticated, auth.Me)
+	au.POST("/password", auth.Authenticated, auth.ChangePassword)
+	au.GET("/sessions", auth.Authenticated, auth.Sessions)
+	au.DELETE("/sessions", auth.Authenticated, auth.RevokeSessions)
+	au.DELETE("/sessions/:id", auth.Authenticated, auth.RevokeSessions)
+
+	a := v1.Group("/admin", auth.Authenticated) // a route without need() still requires a caller
+	a.GET("/auth-events", need(domain.PermAuditRead), auth.Events)
 	a.GET("/me", need(domain.PermCatalogRead), adm.Me)
 	a.GET("/mappings", need(domain.PermMappingRead), adm.Mappings)
 	a.POST("/mappings/:id/confirm", need(domain.PermMappingConfirm), adm.ConfirmMapping)
@@ -131,9 +152,9 @@ func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options
 	// catalog management: products (all statuses), editing of categories, attributes, options, bindings
 	a.GET("/products", need(domain.PermCatalogRead), mg.Products)
 	a.GET("/products/:id", need(domain.PermCatalogRead), mg.Product)
-	a.POST("/products", need(domain.PermCatalogWrite), mg.CreateProduct)
-	a.PUT("/products/:id", need(domain.PermCatalogWrite), mg.UpdateProduct)
-	a.PUT("/products/:id/attributes", need(domain.PermCatalogWrite), mg.SaveProductValues)
+	a.POST("/products", need(domain.PermProductWrite), mg.CreateProduct)
+	a.PUT("/products/:id", need(domain.PermProductWrite), mg.UpdateProduct)
+	a.PUT("/products/:id/attributes", need(domain.PermProductWrite), mg.SaveProductValues)
 	a.POST("/categories", need(domain.PermCatalogWrite), mg.CreateCategory)
 	a.PATCH("/categories/:id", need(domain.PermCatalogWrite), mg.UpdateCategory)
 	a.POST("/categories/:id/attributes", need(domain.PermCatalogWrite), mg.BindAttribute)

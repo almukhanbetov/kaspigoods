@@ -132,7 +132,7 @@ function CategoryPanel({ id, lang, onChanged, onSelect }: { id: number; lang: st
           sub={d.path.map((p) => p.name).join(" › ")}
           actions={
             <>
-              <Button size="sm" disabled={!write || d.data_class === "system"} onClick={() => setModal("edit")} title={write ? "" : "Нужен токен с правом catalog:write"}>
+              <Button size="sm" disabled={!write || d.data_class === "system"} onClick={() => setModal("edit")} title={write ? "" : "Нужно право catalog:write"}>
                 <Pencil className="h-3.5 w-3.5" /> Изменить
               </Button>
               <Button size="sm" disabled={!write} onClick={() => setModal("add")}>

@@ -1009,3 +1009,16 @@ SELECT * FROM (
 | `refresh_product_search_document` (новая версия) | Минимальная цена считается только по предложениям в KZT. |
 
 Правила импорта — в [PRODUCT_EXCEL_IMPORT.md](PRODUCT_EXCEL_IMPORT.md).
+
+## 14. Изменения STAGE 06 — вход администраторов (миграция 00019)
+
+| Объект | Назначение |
+|---|---|
+| `admin_users` | Учётные записи `/admin`: логин, имя, роль, дополнительные права, хеш пароля Argon2id. |
+| `admin_sessions` | Серверные сессии. Хранится только SHA-256 токена из cookie, срок действия, последняя активность и отзыв. |
+| `admin_login_attempts` | Неудачные попытки входа для ограничения подбора. Вместо логина хранится его SHA-256. |
+| `admin_auth_events` | Журнал входов, отказов, выходов, отзывов и изменений учётных записей. Паролей и токенов в нём нет. |
+| `all_permissions()` | Единый список допустимых прав для `api_clients` и `admin_users`. |
+| `role_permissions()` (новая версия) | Добавлены роли `operator`, `viewer` и право `product:write` (входит в `catalog:write`). |
+
+Существующие строки миграция не меняет. Подробности — в [STAGE06_ADMIN_AUTHENTICATION_REPORT.md](STAGE06_ADMIN_AUTHENTICATION_REPORT.md).

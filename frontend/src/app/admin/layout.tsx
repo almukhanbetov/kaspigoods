@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Shell } from "@/components/shell";
+import { AdminGate } from "@/components/admin-gate";
 
 export const metadata: Metadata = {
   title: { default: "Управление каталогом", template: "%s · Управление · KASPIGOODS" },
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <Shell>{children}</Shell>;
+  return <AdminGate>{children}</AdminGate>;
 }
