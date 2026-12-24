@@ -13,6 +13,7 @@ import (
 	"kaspigoods/internal/apiauth"
 	"kaspigoods/internal/classifier"
 	"kaspigoods/internal/domain"
+	"kaspigoods/internal/productimport"
 	"kaspigoods/internal/translate"
 )
 
@@ -335,6 +336,13 @@ func (h Admin) Job(c *gin.Context) {
 	if err != nil {
 		writeErr(c, h.Log, err)
 		return
+	}
+	if j.JobType == productimport.JobType { // stored in the language of the run, shown in the requested one
+		for i := range j.Issues {
+			if m := productimport.Message(j.Issues[i].Code, c.DefaultQuery("lang", "ru")); m != "" {
+				j.Issues[i].Message = m
+			}
+		}
 	}
 	c.JSON(http.StatusOK, j)
 }

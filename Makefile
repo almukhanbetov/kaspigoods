@@ -13,6 +13,7 @@ IMPORTER := $(GO) run ./cmd/importer
         seed seed-reference seed-demo check stats dict reset-db api docker-build \
         fetch-google classifier-google kaspi-categories kaspi-attributes classifier-stats \
         core-attributes core-synonyms kaspi-load-attributes demo-supplier mt-dry-run \
+        products-template products-dry-run \
         ui-install ui-dev ui-build ui-start ui-test ui-e2e ui-token
 
 help: ## список целей
@@ -101,6 +102,13 @@ demo-supplier: ## ДЕМО: характеристики вымышленног�
 
 mt-dry-run: ## сколько переводов на казахский не хватает (без обращения к провайдеру)
 	$(IMPORTER) translations machine --dry-run --to kk
+
+# --- STAGE 05: товары из Excel (docs/PRODUCT_EXCEL_IMPORT.md) ---
+products-template: ## пересоздать шаблон XLSX с вымышленными товарами
+	$(IMPORTER) products template docs/templates/products-import-template.xlsx
+
+products-dry-run: ## проверить файл поставщика без записи: make products-dry-run FILE=… SELLER=код
+	$(IMPORTER) products import --source didar --create-source --source-name DIDAR --seller "$(SELLER)" "$(FILE)"
 
 dict: ## сгенерировать docs/DATA_DICTIONARY.md из БД
 	./scripts/gen_data_dictionary.sh > docs/DATA_DICTIONARY.md

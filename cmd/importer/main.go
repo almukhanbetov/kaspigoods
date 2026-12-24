@@ -10,6 +10,7 @@
 //	importer kaspi categories|attributes
 //	importer clients create|list|revoke
 //	importer translations export|import
+//	importer products import|template
 package main
 
 import (
@@ -43,6 +44,7 @@ const usage = `usage:
   importer translations export|import  kk/en translation exchange (CSV)
   importer translations machine|queue|review  machine translation (kk drafts) and operator review
   importer attributes ...              attribute classifier: import, matching, adoption, bindings, review
+  importer products import|template    products from XLSX (dry run by default; see: importer products)
   importer synonyms import|export|add|list|review  synonyms of categories, attributes, values (ru/kk/en)`
 
 func main() {
@@ -115,6 +117,8 @@ func run(args []string) error {
 		return translationsCmd(ctx, pool, args[1:])
 	case "attributes":
 		return attributesCmd(ctx, pool, args[1:])
+	case "products":
+		return productsCmd(ctx, pool, args[1:])
 	case "synonyms":
 		return synonymsCmd(ctx, pool, args[1:])
 	default:
@@ -256,6 +260,17 @@ func check(ctx context.Context, pool *pgxpool.Pool) error {
 		    (SELECT count(*) FROM attribute_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)
 		  + (SELECT count(*) FROM attribute_option_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)
 		  + (SELECT count(*) FROM attribute_group_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)`},
+		// STAGE 05: product import
+		{"imported products without external identifier", `SELECT count(*) FROM product_source_records r WHERE NOT EXISTS (
+		  SELECT 1 FROM external_identifiers x WHERE x.data_source_id = r.data_source_id AND x.entity_type = 'product'
+		    AND x.external_id = r.external_id AND x.entity_id = r.product_id)`},
+		{"orphan external_identifiers (product)", `SELECT count(*) FROM external_identifiers e WHERE e.entity_type = 'product'
+		  AND NOT EXISTS (SELECT 1 FROM products p WHERE p.id = e.entity_id)`},
+		{"published products archived in their source", `SELECT count(*) FROM products p WHERE p.status = 'published'
+		  AND EXISTS (SELECT 1 FROM product_source_records r WHERE r.product_id = p.id AND r.is_archived)`},
+		{"internal barcodes stored as global GTIN by product import", `SELECT count(*) FROM product_barcodes b WHERE b.gtin14 ~ '^0(2|02|04)'
+		  AND EXISTS (SELECT 1 FROM product_source_records r WHERE r.product_id = b.product_id AND r.data_source_id = b.data_source_id)`},
+		{"imported offers or products owned by demo sources", `SELECT count(*) FROM product_source_records r JOIN data_sources s ON s.id = r.data_source_id WHERE s.is_demo`},
 	}
 	failed := 0
 	for _, c := range checks {
@@ -291,6 +306,8 @@ func stats(ctx context.Context, pool *pgxpool.Pool) error {
 	    ('products',           (SELECT count(*) FROM products WHERE data_source_id = s.id)),
 	    ('product_attr_values',(SELECT count(*) FROM product_attribute_values WHERE data_source_id = s.id)),
 	    ('variant_attr_values',(SELECT count(*) FROM variant_attribute_values WHERE data_source_id = s.id)),
+	    ('product_source_records',(SELECT count(*) FROM product_source_records WHERE data_source_id = s.id)),
+	    ('open_import_reviews',(SELECT count(*) FROM product_import_reviews WHERE data_source_id = s.id AND status = 'open')),
 	    ('offers',             (SELECT count(*) FROM offers WHERE data_source_id = s.id))
 	  ) AS t(entity, n)
 	  WHERE t.n > 0 ORDER BY s.id, t.entity`)

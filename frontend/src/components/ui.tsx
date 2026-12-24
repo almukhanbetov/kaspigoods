@@ -1,10 +1,23 @@
 "use client";
 
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, Search, X } from "lucide-react";
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
+import type { Lang } from "@/lib/api";
 import { dataClassLabels, label, statusLabels } from "@/lib/format";
+import { translator, type Tr } from "@/lib/i18n";
 
 type Div = React.HTMLAttributes<HTMLDivElement>;
+
+/** Язык общих компонентов. По умолчанию русский; переведённые разделы оборачиваются в <UiLang>. */
+const UiLangCtx = createContext<Lang>("ru");
+
+export function UiLang({ lang, children }: { lang: Lang; children: React.ReactNode }) {
+  return <UiLangCtx.Provider value={lang}>{children}</UiLangCtx.Provider>;
+}
+
+export function useTr(): Tr {
+  return translator(useContext(UiLangCtx));
+}
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -104,8 +117,9 @@ const classTone: Record<string, Tone> = {
 
 /** Класс данных: подтверждено / импортировано / демо. Демо-записи всегда помечены. */
 export function ClassBadge({ value }: { value: string | null | undefined }) {
+  const t = useTr();
   if (!value) return null;
-  return <Badge tone={classTone[value] ?? "slate"}>{label(dataClassLabels, value)}</Badge>;
+  return <Badge tone={classTone[value] ?? "slate"}>{t.maybe(`class.${value}`) ?? label(dataClassLabels, value)}</Badge>;
 }
 
 const statusTone: Record<string, Tone> = {
@@ -130,23 +144,27 @@ const statusTone: Record<string, Tone> = {
 };
 
 export function StatusBadge({ value }: { value: string | null | undefined }) {
+  const t = useTr();
   if (!value) return null;
-  return <Badge tone={statusTone[value] ?? "slate"}>{label(statusLabels, value)}</Badge>;
+  return <Badge tone={statusTone[value] ?? "slate"}>{t.maybe(`status.${value}`) ?? label(statusLabels, value)}</Badge>;
 }
 
 export function DemoBadge({ demo }: { demo: boolean }) {
-  return demo ? <Badge tone="violet" title="Демонстрационные данные, не данные Kaspi">демо</Badge> : null;
+  const t = useTr();
+  return demo ? <Badge tone="violet" title={t("ui.demoTitle")}>{t("ui.demo")}</Badge> : null;
 }
 
-export function Spinner({ text = "Загрузка…" }: { text?: string }) {
+export function Spinner({ text }: { text?: string }) {
+  const t = useTr();
   return (
     <div className="flex items-center gap-2 p-4 text-sm text-slate-500">
-      <Loader2 className="h-4 w-4 animate-spin" /> {text}
+      <Loader2 className="h-4 w-4 animate-spin" /> {text ?? t("ui.loading")}
     </div>
   );
 }
 
 export function ErrorBox({ error, detail, onRetry }: { error?: string | null; detail?: string; onRetry?: () => void }) {
+  const t = useTr();
   if (!error) return null;
   return (
     <div className="m-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
@@ -158,7 +176,7 @@ export function ErrorBox({ error, detail, onRetry }: { error?: string | null; de
         </div>
         {onRetry && (
           <Button size="sm" onClick={onRetry}>
-            Повторить
+            {t("ui.retry")}
           </Button>
         )}
       </div>
@@ -176,22 +194,24 @@ export function Notice({ tone = "sky", children }: { tone?: "sky" | "amber" | "g
   return <div className={cx("rounded-md border p-3 text-sm", t)}>{children}</div>;
 }
 
-export function Empty({ children = "Нет данных" }: { children?: React.ReactNode }) {
-  return <div className="p-6 text-center text-sm text-slate-400">{children}</div>;
+export function Empty({ children }: { children?: React.ReactNode }) {
+  const t = useTr();
+  return <div className="p-6 text-center text-sm text-slate-400">{children ?? t("ui.empty")}</div>;
 }
 
-export function SearchInput({ value, onChange, placeholder = "Поиск…", className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+export function SearchInput({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+  const t = useTr();
   return (
     <div className={cx("relative", className)}>
       <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("ui.search")}
         className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-7 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
       />
       {value && (
-        <button type="button" onClick={() => onChange("")} className="absolute right-2 top-2 text-slate-400 hover:text-slate-600" aria-label="Очистить">
+        <button type="button" onClick={() => onChange("")} className="absolute right-2 top-2 text-slate-400 hover:text-slate-600" aria-label={t("ui.clear")}>
           <X className="h-4 w-4" />
         </button>
       )}
@@ -253,21 +273,22 @@ export function Checkbox({ checked, onChange, children, disabled }: { checked: b
 }
 
 export function Pagination({ total, limit, offset, onChange }: { total: number; limit: number; offset: number; onChange: (offset: number) => void }) {
+  const t = useTr();
   const page = Math.floor(offset / limit) + 1;
   const pages = Math.max(1, Math.ceil(total / limit));
   return (
     <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
       <span>
-        {total === 0 ? "0" : `${offset + 1}–${Math.min(offset + limit, total)}`} из {total.toLocaleString("ru-RU")}
+        {total === 0 ? "0" : `${offset + 1}–${Math.min(offset + limit, total)}`} {t("ui.of")} {total.toLocaleString("ru-RU")}
       </span>
       <div className="flex items-center gap-1">
-        <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => onChange(Math.max(0, offset - limit))} aria-label="Назад">
+        <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => onChange(Math.max(0, offset - limit))} aria-label={t("ui.back")}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <span>
           {page} / {pages}
         </span>
-        <Button size="sm" variant="ghost" disabled={page >= pages} onClick={() => onChange(offset + limit)} aria-label="Вперёд">
+        <Button size="sm" variant="ghost" disabled={page >= pages} onClick={() => onChange(offset + limit)} aria-label={t("ui.forward")}>
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
@@ -298,6 +319,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 }
 
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+  const t = useTr();
   useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -310,7 +332,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
       <div className={cx("w-full rounded-lg bg-white shadow-xl", wide ? "max-w-3xl" : "max-w-lg")} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="Закрыть">
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label={t("ui.close")}>
             <X className="h-4 w-4" />
           </button>
         </div>

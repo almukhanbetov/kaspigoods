@@ -6,7 +6,7 @@ import { api, errorMessage, type Page } from "@/lib/api";
 import { useDebounced } from "@/lib/hooks";
 import type { CategoryNode } from "@/lib/types";
 import { useSettings } from "./settings";
-import { Badge, ClassBadge, cx, ErrorBox, SearchInput, Select, Spinner } from "./ui";
+import { Badge, ClassBadge, cx, ErrorBox, SearchInput, Select, Spinner, useTr } from "./ui";
 
 export interface TreeFilter {
   cls: string; // "" | real | license_pending | unconfirmed | demo
@@ -59,6 +59,7 @@ function Node({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, filter]);
 
+  const t = useTr();
   const toggle = () => {
     if (!open && children === null) load();
     setOpen(!open);
@@ -83,7 +84,7 @@ function Node({
             e.stopPropagation();
             toggle();
           }}
-          aria-label={open ? "Свернуть" : "Развернуть"}
+          aria-label={t(open ? "tree.collapse" : "tree.expand")}
         >
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
@@ -92,7 +93,7 @@ function Node({
           {node.name}
         </span>
         {hasChildren && <span className="text-[10px] tabular-nums text-slate-400">{node.children_count}</span>}
-        {node.data_class === "demo" && <Badge tone="violet">демо</Badge>}
+        {node.data_class === "demo" && <Badge tone="violet">{t("ui.demo")}</Badge>}
       </div>
       {err && <div className="pl-8 text-xs text-rose-600">{err}</div>}
       {open && children && (
@@ -121,6 +122,7 @@ export function CategoryTree({
   className?: string;
 }) {
   const { lang } = useSettings();
+  const t = useTr();
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 300);
   const [filter, setFilter] = useState<TreeFilter>({ cls: "", source: "", inactive: false });
@@ -146,18 +148,18 @@ export function CategoryTree({
   return (
     <div className={cx("flex min-h-0 flex-col", className)}>
       <div className="space-y-2 border-b border-slate-100 p-2">
-        <SearchInput value={q} onChange={setQ} placeholder="Поиск по названию, синониму, коду…" />
+        <SearchInput value={q} onChange={setQ} placeholder={t("tree.search")} />
         <div className="flex gap-2">
-          <Select value={filter.cls} onChange={(e) => setFilter({ ...filter, cls: e.target.value })} aria-label="Класс данных" className="text-xs">
-            <option value="">Все классы</option>
-            <option value="real">Подтверждённые</option>
-            <option value="license_pending">Лицензия не проверена</option>
-            <option value="unconfirmed">Не подтверждённые</option>
-            <option value="demo">Демо</option>
+          <Select value={filter.cls} onChange={(e) => setFilter({ ...filter, cls: e.target.value })} aria-label={t("tree.class")} className="text-xs">
+            <option value="">{t("tree.allClasses")}</option>
+            <option value="real">{t("tree.real")}</option>
+            <option value="license_pending">{t("tree.licensePending")}</option>
+            <option value="unconfirmed">{t("tree.unconfirmed")}</option>
+            <option value="demo">{t("class.demo")}</option>
           </Select>
           {sources && (
-            <Select value={filter.source} onChange={(e) => setFilter({ ...filter, source: e.target.value })} aria-label="Источник" className="text-xs">
-              <option value="">Все источники</option>
+            <Select value={filter.source} onChange={(e) => setFilter({ ...filter, source: e.target.value })} aria-label={t("col.source")} className="text-xs">
+              <option value="">{t("tree.allSources")}</option>
               {sources.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -168,7 +170,7 @@ export function CategoryTree({
         </div>
         <label className="flex items-center gap-1.5 text-xs text-slate-500">
           <input type="checkbox" checked={filter.inactive} onChange={(e) => setFilter({ ...filter, inactive: e.target.checked })} className="accent-sky-600" />
-          показывать неактивные
+          {t("tree.inactive")}
         </label>
       </div>
       <ErrorBox error={err} />
@@ -177,8 +179,8 @@ export function CategoryTree({
         {found ? (
           <div>
             <div className="px-2 py-1 text-xs text-slate-500">
-              Найдено: {found.total}
-              {found.total > found.items.length && ` (показаны первые ${found.items.length})`}
+              {t("tree.found")}: {found.total}
+              {found.total > found.items.length && ` (${t("tree.first", { n: found.items.length })})`}
             </div>
             <ul>
               {found.items.map((n) => (
@@ -192,8 +194,8 @@ export function CategoryTree({
                     <ClassBadge value={n.data_class} />
                   </div>
                   <div className="truncate font-mono text-[10px] text-slate-400">
-                    {n.code} · ур. {n.level}
-                    {n.is_leaf ? " · конечная" : ""}
+                    {n.code} · {t("tree.level")} {n.level}
+                    {n.is_leaf ? ` · ${t("tree.leaf")}` : ""}
                   </div>
                 </li>
               ))}

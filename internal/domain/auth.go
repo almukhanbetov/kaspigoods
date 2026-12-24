@@ -27,12 +27,14 @@ const (
 	PermTranslationReview Permission = "translation:review"
 	PermClientsManage     Permission = "clients:manage"
 	PermAuditRead         Permission = "audit:read"
+	PermPurchaseRead      Permission = "purchase:read" // supplier purchase and minimum prices
 )
 
 // AllPermissions lists every permission.
 var AllPermissions = []Permission{
 	PermCatalogRead, PermCatalogWrite, PermImportRead, PermImportRun, PermImportCancel,
 	PermMappingRead, PermMappingConfirm, PermTranslationReview, PermClientsManage, PermAuditRead,
+	PermPurchaseRead,
 }
 
 // RolePermissions is the base permission set of each role (mirrors SQL role_permissions()).

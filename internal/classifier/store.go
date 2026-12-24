@@ -398,6 +398,34 @@ func recomputeExternalTree(ctx context.Context, tx pgx.Tx, srcID int64) error {
 	return err
 }
 
+// ImportTreeTx stores nodes as external categories of the source inside the caller's transaction and, when match is
+// set, proposes mappings to internal categories. Used by importers whose files carry category paths (products).
+func ImportTreeTx(ctx context.Context, tx pgx.Tx, srcID, jobID int64, nodes []Node, match bool) (proposals int, issues Issues, err error) {
+	known, err := loadKnown(ctx, tx, srcID)
+	if err != nil {
+		return 0, nil, err
+	}
+	accepted, issues := Validate(nodes, ValidateOptions{Known: known})
+	if len(accepted) == 0 {
+		return 0, issues, nil
+	}
+	if _, _, _, err = upsertBatch(ctx, tx, srcID, jobID, 0, accepted); err != nil {
+		return 0, issues, err
+	}
+	if err = recomputeExternalTree(ctx, tx, srcID); err != nil {
+		return 0, issues, err
+	}
+	if match {
+		proposals, err = matchTx(ctx, tx, srcID, 0.45, false)
+	}
+	return proposals, issues, err
+}
+
+// FinishJob stores the final status, statistics and issues of a job started by another importer package.
+func (s *Store) FinishJob(ctx context.Context, jobID int64, status string, result any, issues Issues, runErr error, stage, entity string) error {
+	return s.finishJobRecord(ctx, jobID, status, result, issues, runErr, stage, entity)
+}
+
 func matchTx(ctx context.Context, tx pgx.Tx, srcID int64, minSim float64, includeDemo bool) (int, error) {
 	var n, syn int
 	if err := tx.QueryRow(ctx, `SELECT catalog_match_external_categories($1, $2::real, 3, $3)`, srcID, minSim, includeDemo).Scan(&n); err != nil {
@@ -452,17 +480,19 @@ func (s *Store) finishJobRecord(ctx context.Context, jobID int64, status string,
 			Message  string `json:"message"`
 			Ext      string `json:"ext"`
 			Line     int    `json:"line"`
+			Field    string `json:"field"`
+			Value    string `json:"value"`
 		}
 		rows := make([]row, 0, len(issues))
 		for _, i := range issues {
-			rows = append(rows, row{string(i.Severity), i.Code, i.Message, i.ExternalCode, i.Line})
+			rows = append(rows, row{string(i.Severity), i.Code, i.Message, i.ExternalCode, i.Line, i.Field, i.Value})
 		}
 		sort.SliceStable(rows, func(a, b int) bool { return rows[a].Line < rows[b].Line })
 		b, _ := json.Marshal(rows)
 		_, err := tx.Exec(ctx, `INSERT INTO import_errors (import_job_id, stage, severity, error_code, message, entity_type, external_key, details)
 			SELECT $1, $3, r.severity, r.code, r.message, $4, nullif(r.ext, ''),
-			       CASE WHEN r.line > 0 THEN jsonb_build_object('line', r.line) ELSE '{}'::jsonb END
-			FROM jsonb_to_recordset($2::jsonb) AS r(severity text, code text, message text, ext text, line int)`, jobID, b, stage, entity)
+			       jsonb_strip_nulls(jsonb_build_object('line', nullif(r.line, 0), 'field', nullif(r.field, ''), 'value', nullif(r.value, '')))
+			FROM jsonb_to_recordset($2::jsonb) AS r(severity text, code text, message text, ext text, line int, field text, value text)`, jobID, b, stage, entity)
 		return err
 	})
 }

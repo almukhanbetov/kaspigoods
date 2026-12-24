@@ -1,4 +1,5 @@
 import axios, { AxiosError } from "axios";
+import { translator } from "./i18n";
 
 export const TOKEN_KEY = "kaspigoods.token";
 export const LANG_KEY = "kaspigoods.lang";
@@ -40,15 +41,19 @@ export interface ApiErrorBody {
 }
 
 /** Человекочитаемое сообщение об ошибке API (с кодом правила БД, если он есть). */
-export function errorMessage(e: unknown): string {
+export function errorMessage(e: unknown, lang: Lang = "ru"): string {
+  const t = translator(lang);
   if (e instanceof AxiosError) {
     const b = e.response?.data as ApiErrorBody | undefined;
-    if (e.response?.status === 401) return "Нужен токен администратора: укажите его в разделе «Настройки».";
-    if (e.response?.status === 403) return `Недостаточно прав${b?.missing_permission ? `: ${b.missing_permission}` : ""}.`;
+    if (e.response?.status === 401) return t("err.token");
+    if (e.response?.status === 403) return `${t("err.forbidden")}${b?.missing_permission ? `: ${b.missing_permission}` : ""}.`;
+    // известные коды API переводятся; исходный текст сервера остаётся в errorDetail
+    const known = b?.error ? t.maybe(`err.${b.error}`) : undefined;
+    if (known) return known;
     if (b?.message) return b.code ? `${b.message} [${b.code}]` : b.message;
     if (b?.error) return b.error;
-    if (e.code === "ECONNABORTED") return "Превышено время ожидания ответа backend.";
-    if (!e.response) return "Backend недоступен. Проверьте, что API запущен.";
+    if (e.code === "ECONNABORTED") return t("err.timeout");
+    if (!e.response) return t("err.offline");
     return `HTTP ${e.response.status}`;
   }
   return e instanceof Error ? e.message : String(e);
@@ -56,7 +61,10 @@ export function errorMessage(e: unknown): string {
 
 /** Подробности нарушения правил БД (detail из catalog_raise), если они есть. */
 export function errorDetail(e: unknown): string | undefined {
-  if (e instanceof AxiosError) return (e.response?.data as ApiErrorBody | undefined)?.detail;
+  if (e instanceof AxiosError) {
+    const b = e.response?.data as ApiErrorBody | undefined;
+    return b?.detail ?? (b?.error && translator("ru").maybe(`err.${b.error}`) ? b.message : undefined);
+  }
   return undefined;
 }
 

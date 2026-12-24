@@ -309,7 +309,7 @@ func TestClassifier_DataClassesAndSystemNodes(t *testing.T) {
 	pool := newDB(t)
 	seedAll(t, pool)
 	require.Equal(t, 45, scalar[int](t, pool, `SELECT count(*) FROM category_data_classes WHERE data_class = 'demo'`))
-	require.Equal(t, 1, scalar[int](t, pool, `SELECT count(*) FROM category_data_classes WHERE data_class = 'system'`))
+	require.Equal(t, 2, scalar[int](t, pool, `SELECT count(*) FROM category_data_classes WHERE data_class = 'system'`))
 	require.Zero(t, scalar[int](t, pool, `SELECT count(*) FROM category_data_classes WHERE data_class IN ('real', 'unconfirmed')`))
 	require.Equal(t, 2, scalar[int](t, pool, `SELECT count(*) FROM external_categories`), "demo mapping examples have external nodes")
 }

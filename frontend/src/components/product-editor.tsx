@@ -3,6 +3,7 @@
 import { ExternalLink, FolderTree, ImageOff, Save, Star, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { SourceRecords } from "@/components/source-records";
 import { api, errorDetail, errorMessage, type Page } from "@/lib/api";
 import { fmtDate, fmtMoney, label, methodLabels, statusLabels } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
@@ -658,6 +659,7 @@ function SourcesTab({ card }: { card: ProductCard }) {
           </tr>
         ))}
       </Table>
+      <SourceRecords productId={card.id} />
     </div>
   );
 }

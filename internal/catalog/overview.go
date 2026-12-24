@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"kaspigoods/internal/productimport"
 )
 
 // StatusCount is one confirmation status of an entity.
@@ -142,6 +144,9 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 		return o, err
 	}
 	o.RecentImports, _, err = s.ImportJobs(ctx, JobQuery{Limit: 10})
+	for i := range o.RecentImports {
+		o.RecentImports[i].hidePrivate()
+	}
 	return o, err
 }
 
@@ -160,6 +165,20 @@ func collectMap(ctx context.Context, s *Store, q string, m map[string]int) error
 		m[k] = n
 	}
 	return rows.Err()
+}
+
+// hidePrivate reduces a product import to its public facts. /overview and /data-sources are readable without a token,
+// while the parameters and statistics of supplier files (file name, seller, groups) belong to import:read.
+func (j *ImportJob) hidePrivate() {
+	if j.JobType != productimport.JobType {
+		return
+	}
+	var st struct {
+		Read int `json:"read"`
+	}
+	_ = json.Unmarshal(j.Stats, &st)
+	j.Stats, _ = json.Marshal(st)
+	j.Params, j.TriggeredBy, j.Error = json.RawMessage(`{"stage": "products"}`), "", nil
 }
 
 // JobQuery filters the import history.
