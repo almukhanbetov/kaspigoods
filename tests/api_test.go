@@ -103,7 +103,7 @@ func TestAPI_CategoryTreeAndLookup(t *testing.T) {
 
 	// whole tree contains demo + system + unconfirmed classes; class filter isolates demo
 	_, all := api.get("/api/v1/categories/tree?active=false", "")
-	require.EqualValues(t, 45+1+7, all["total"])
+	require.EqualValues(t, 45+2+7, all["total"])
 	_, demo := api.get("/api/v1/categories/tree?class=demo", "")
 	require.EqualValues(t, 45, demo["total"])
 	code, _ = api.get("/api/v1/categories/tree?class=bogus", "")

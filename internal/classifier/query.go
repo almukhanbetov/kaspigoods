@@ -682,7 +682,8 @@ func (s *Store) Job(ctx context.Context, id int64, limit int) (JobDetail, error)
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT severity, error_code, message, coalesce(external_key, ''), coalesce((details->>'line')::int, 0)
+	rows, err := s.Pool.Query(ctx, `SELECT severity, error_code, message, coalesce(external_key, ''), coalesce((details->>'line')::int, 0),
+		coalesce(details->>'field', ''), coalesce(details->>'value', '')
 		FROM import_errors WHERE import_job_id = $1 ORDER BY id LIMIT $2`, id, limit)
 	if err != nil {
 		return j, err
@@ -692,7 +693,7 @@ func (s *Store) Job(ctx context.Context, id int64, limit int) (JobDetail, error)
 	for rows.Next() {
 		var i Issue
 		var sev string
-		if err := rows.Scan(&sev, &i.Code, &i.Message, &i.ExternalCode, &i.Line); err != nil {
+		if err := rows.Scan(&sev, &i.Code, &i.Message, &i.ExternalCode, &i.Line, &i.Field, &i.Value); err != nil {
 			return j, err
 		}
 		i.Severity = Severity(sev)

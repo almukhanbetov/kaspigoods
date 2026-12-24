@@ -44,7 +44,7 @@ func TestSeeds_IdempotentAndConsistent(t *testing.T) {
 	seedAll(t, pool)
 	require.Equal(t, first, tableCounts(t, pool), "second seed run must not change row counts")
 
-	require.EqualValues(t, 45, first["categories"]-1, "45 demo categories + system node")
+	require.EqualValues(t, 45, first["categories"]-2, "45 demo categories + 2 system nodes")
 	require.EqualValues(t, 23, first["products"])
 	require.Zero(t, scalar[int64](t, pool, `SELECT count(*) FROM catalog_check_closure()`))
 	require.EqualValues(t, 22, scalar[int64](t, pool, `SELECT count(*) FROM products WHERE status = 'published'`))

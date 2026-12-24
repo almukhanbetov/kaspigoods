@@ -1,8 +1,11 @@
 "use client";
 
-import { FileUp, Play, RefreshCw } from "lucide-react";
+import { Download, FileUp, Play, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ImportStats, IssueTable } from "@/components/import-parts";
+import { ProductImport } from "@/components/product-import";
+import { ProductReviews } from "@/components/product-reviews";
 import { useSettings } from "@/components/settings";
 import {
   Badge,
@@ -25,14 +28,17 @@ import {
   StatusBadge,
   Table,
   Td,
+  UiLang,
+  useTr,
 } from "@/components/ui";
 import { api, errorDetail, errorMessage, type Page } from "@/lib/api";
+import { downloadFile } from "@/lib/download";
 import { fmtDate } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import { detectFormat, parseCSV, summarizeJSON, type PreviewFormat } from "@/lib/preview";
 import type { DataSource, ImportJob, Issue, JobDetail } from "@/lib/types";
 
-type Kind = "categories" | "attributes";
+type Kind = "categories" | "attributes" | "products";
 
 interface ImportResponse {
   result: Record<string, unknown>;
@@ -40,52 +46,19 @@ interface ImportResponse {
   error?: string;
 }
 
-const statKeys: [string, string][] = [
-  ["read", "Прочитано"],
-  ["total", "Всего"],
-  ["accepted", "Принято"],
-  ["inserted", "Добавлено"],
-  ["updated", "Обновлено"],
-  ["unchanged", "Без изменений"],
-  ["rejected", "Отклонено"],
-  ["errors", "Ошибок"],
-  ["warnings", "Предупреждений"],
-  ["proposals", "Предложений сопоставления"],
-  ["marked_absent", "Отсутствуют в источнике"],
-  ["values", "Значений"],
-  ["bindings", "Привязок"],
-  ["units_resolved", "Единиц распознано"],
-  ["duration_ms", "Время, мс"],
-];
-
-function Stats({ s }: { s: Record<string, unknown> }) {
-  const items = statKeys.filter(([k]) => typeof s[k] === "number").map(([k, l]) => [l, <span key={k} className="tabular-nums">{(s[k] as number).toLocaleString("ru-RU")}</span>] as [string, React.ReactNode]);
-  return items.length ? <KV items={items} /> : <pre className="text-xs">{JSON.stringify(s, null, 2)}</pre>;
-}
-
-function Issues({ issues }: { issues: Issue[] }) {
-  if (!issues?.length) return <Empty>Ошибок и предупреждений нет</Empty>;
+export default function ImportPage() {
+  const { lang } = useSettings();
   return (
-    <Table head={["Уровень", "Код", "Сообщение", "Запись", "Строка"]}>
-      {issues.map((i, n) => (
-        <tr key={n}>
-          <Td>
-            <Badge tone={i.severity === "warning" ? "amber" : "red"}>{i.severity}</Badge>
-          </Td>
-          <Td>
-            <Code>{i.code}</Code>
-          </Td>
-          <Td className="text-xs">{i.message}</Td>
-          <Td className="font-mono text-[11px]">{i.external_code || "—"}</Td>
-          <Td className="tabular-nums">{i.line || "—"}</Td>
-        </tr>
-      ))}
-    </Table>
+    <UiLang lang={lang}>
+      <ImportView />
+    </UiLang>
   );
 }
 
-export default function ImportPage() {
-  const { can } = useSettings();
+function ImportView() {
+  const { can, lang } = useSettings();
+  const t = useTr();
+  const [productRuns, setProductRuns] = useState(0);
   const [kind, setKind] = useState<Kind>("categories");
   const [file, setFile] = useState<File | null>(null);
   const [fmt, setFmt] = useState<string>("");
@@ -102,12 +75,13 @@ export default function ImportPage() {
   const [err, setErr] = useState<{ msg: string; detail?: string }>();
   const [offset, setOffset] = useState(0);
   const [jobId, setJobId] = useState<number | null>(null);
+  const [jobErr, setJobErr] = useState<string>();
   const sources = useLoad(() => api.get<{ items: DataSource[] }>("/data-sources").then((r) => r.data.items), []);
   const history = useLoad(
     () => (can("import:read") ? api.get<Page<ImportJob>>("/admin/import-jobs", { params: { limit: 20, offset } }).then((r) => r.data) : Promise.resolve(undefined)),
-    [offset, can("import:read"), res],
+    [offset, can("import:read"), res, productRuns],
   );
-  const job = useLoad(() => (jobId ? api.get<JobDetail>(`/admin/import-jobs/${jobId}`).then((r) => r.data) : Promise.resolve(undefined)), [jobId]);
+  const job = useLoad(() => (jobId ? api.get<JobDetail>(`/admin/import-jobs/${jobId}`).then((r) => r.data) : Promise.resolve(undefined)), [jobId, lang]);
   const detected: PreviewFormat = file ? detectFormat(file.name) : "unknown";
   const effFmt = fmt || detected;
 
@@ -115,7 +89,7 @@ export default function ImportPage() {
     setPreview(null);
     if (!file) return;
     if (effFmt === "xlsx") {
-      setPreview(<Notice>XLSX разбирается на backend: запустите проверку (dry-run), чтобы увидеть количество записей и ошибки без записи в базу.</Notice>);
+      setPreview(<Notice>{t("imp.xlsxNotice")}</Notice>);
       return;
     }
     file
@@ -128,8 +102,8 @@ export default function ImportPage() {
           setPreview(
             <div>
               <div className="mb-1 text-xs text-slate-500">
-                Разделитель «{p.delimiter === "\t" ? "TAB" : p.delimiter}», колонок {h?.length ?? 0}, показаны первые {rows.length} строк
-                {p.truncated ? " (файл длиннее)" : ""}
+                {t("imp.csvInfo", { d: p.delimiter === "\t" ? "TAB" : p.delimiter, c: h?.length ?? 0, r: rows.length })}
+                {p.truncated ? ` ${t("imp.longer")}` : ""}
               </div>
               <Table head={h ?? []}>
                 {rows.map((r, i) => (
@@ -151,23 +125,23 @@ export default function ImportPage() {
               <div className="space-y-2 text-sm">
                 <KV
                   items={[
-                    ["Структура", <Code key="k">{s.kind}</Code>],
-                    ["Элементов", s.count ?? "—"],
-                    ["Поля", <span key="f" className="text-xs">{s.keys?.join(", ") || "—"}</span>],
+                    [t("imp.structure"), <Code key="k">{s.kind}</Code>],
+                    [t("imp.items"), s.count ?? "—"],
+                    [t("imp.fields"), <span key="f" className="text-xs">{s.keys?.join(", ") || "—"}</span>],
                   ]}
                 />
                 {s.sample && <pre className="max-h-64 overflow-auto rounded bg-slate-50 p-2 text-[11px]">{JSON.stringify(s.sample, null, 2)}</pre>}
               </div>
             ) : (
-              <ErrorBox error={`JSON не разобран: ${s.error}`} />
+              <ErrorBox error={`${t("imp.badJson")}: ${s.error}`} />
             ),
           );
         } else {
           setPreview(<pre className="max-h-64 overflow-auto rounded bg-slate-50 p-2 text-[11px]">{text.split("\n").slice(0, 40).join("\n")}</pre>);
         }
       })
-      .catch((e) => setPreview(<ErrorBox error={errorMessage(e)} />));
-  }, [file, effFmt]);
+      .catch((e) => setPreview(<ErrorBox error={errorMessage(e, lang)} />));
+  }, [file, effFmt, t, lang]);
 
   const run = async (dry: boolean) => {
     if (!file || !source) return;
@@ -199,7 +173,7 @@ export default function ImportPage() {
     } catch (e) {
       const data = (e as { response?: { data?: ImportResponse } }).response?.data;
       if (data?.result) setRes(data);
-      setErr({ msg: errorMessage(e), detail: errorDetail(e) });
+      setErr({ msg: errorMessage(e, lang), detail: errorDetail(e) });
     } finally {
       setBusy("");
     }
@@ -208,28 +182,46 @@ export default function ImportPage() {
   const formats = kind === "categories" ? ["json", "csv", "xml", "xlsx"] : ["json", "csv", "xlsx"];
   const runOk = can("import:run");
 
+  const kindField = (
+    <Field label={t("imp.kind")}>
+      <Select
+        value={kind}
+        onChange={(e) => {
+          setKind(e.target.value as Kind);
+          setRes(undefined);
+          setErr(undefined);
+        }}
+      >
+        <option value="categories">{t("imp.kind.categories")}</option>
+        <option value="attributes">{t("imp.kind.attributes")}</option>
+        <option value="products">{t("imp.kind.products")}</option>
+      </Select>
+    </Field>
+  );
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Импорт" sub="Загрузка классификаторов категорий и характеристик из JSON, CSV, XML и XLSX; предварительный просмотр, проверка без записи (dry-run), история" />
+      <PageHeader title={t("imp.title")} sub={t("imp.sub")} />
       {!runOk && (
         <Notice tone="amber">
-          Запуск импорта требует токена с правом <Code>import:run</Code> — <Link href="/admin/settings" className="underline">Настройки</Link>.
+          {t("imp.needRun")} <Code>import:run</Code> — <Link href="/admin/settings" className="underline">{t("imp.settings")}</Link>.
         </Notice>
       )}
-      <div className="grid gap-4 xl:grid-cols-2">
+      {kind === "products" && (
+        <>
+          <ProductImport kindField={kindField} onDone={() => setProductRuns((n) => n + 1)} />
+          {can("import:read") && <ProductReviews version={productRuns} />}
+        </>
+      )}
+      {kind !== "products" && (<div className="grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Файл и параметры" />
+          <CardHeader title={t("imp.params")} />
           <div className="space-y-3 p-4">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Что импортируем">
-                <Select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-                  <option value="categories">Дерево категорий</option>
-                  <option value="attributes">Характеристики категорий</option>
-                </Select>
-              </Field>
-              <Field label="Формат" hint={file ? `по расширению: ${detected}` : undefined}>
+              {kindField}
+              <Field label={t("imp.format")} hint={file ? `${t("imp.byExt")}: ${detected}` : undefined}>
                 <Select value={fmt} onChange={(e) => setFmt(e.target.value)}>
-                  <option value="">Определить по расширению</option>
+                  <option value="">{t("imp.detect")}</option>
                   {formats.map((f) => (
                     <option key={f} value={f}>
                       {f.toUpperCase()}
@@ -238,10 +230,10 @@ export default function ImportPage() {
                 </Select>
               </Field>
             </div>
-            <Field label="Файл" group>
+            <Field label={t("imp.file")} group>
               <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-600 hover:border-sky-400 hover:bg-sky-50">
                 <FileUp className="h-4 w-4" />
-                {file ? `${file.name} (${(file.size / 1024).toFixed(1)} КБ)` : "Выберите файл JSON, CSV, XML или XLSX"}
+                {file ? `${file.name} (${(file.size / 1024).toFixed(1)} ${t("imp.kb")})` : t("imp.pickFile")}
                 <input
                   type="file"
                   className="hidden"
@@ -255,24 +247,24 @@ export default function ImportPage() {
               </label>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Источник данных" required>
+              <Field label={t("imp.source")} required>
                 {newSource ? (
                   <Input value={source} onChange={(e) => setSource(e.target.value.toLowerCase())} placeholder="supplier_x" />
                 ) : (
                   <Select value={source} onChange={(e) => setSource(e.target.value)}>
-                    <option value="">— выберите —</option>
+                    <option value="">{t("ui.choose")}</option>
                     {sources.data
                       ?.filter((s) => s.kind !== "system" && s.kind !== "official_api")
                       .map((s) => (
                         <option key={s.code} value={s.code}>
                           {s.code}
-                          {s.is_demo ? " (демо)" : ""}
+                          {s.is_demo ? ` (${t("ui.demo")})` : ""}
                         </option>
                       ))}
                   </Select>
                 )}
               </Field>
-              <Field label="Язык названий в файле">
+              <Field label={t("imp.locale")}>
                 <Select value={locale} onChange={(e) => setLocale(e.target.value)}>
                   <option value="ru">ru</option>
                   <option value="kk">kk</option>
@@ -281,24 +273,24 @@ export default function ImportPage() {
               </Field>
             </div>
             <Checkbox checked={newSource} onChange={(v) => { setNewSource(v); setSource(""); }}>
-              Новый источник
+              {t("imp.newSource")}
             </Checkbox>
             {newSource && (
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Название источника">
+                <Field label={t("imp.sourceName")}>
                   <Input value={sourceName} onChange={(e) => setSourceName(e.target.value)} />
                 </Field>
                 <div className="pt-6">
                   <Checkbox checked={demo} onChange={setDemo}>
-                    Демонстрационные данные
+                    {t("imp.demo")}
                   </Checkbox>
                 </div>
               </div>
             )}
             {kind === "attributes" && (
-              <Field label="Классификатор категорий в файле" hint="Источник кодов категорий, к которым привязаны характеристики (по умолчанию — сам источник)">
+              <Field label={t("imp.catSource")} hint={t("imp.catSourceHint")}>
                 <Select value={categorySource} onChange={(e) => setCategorySource(e.target.value)}>
-                  <option value="">— тот же источник —</option>
+                  <option value="">{t("imp.sameSource")}</option>
                   {sources.data
                     ?.filter((s) => s.counts.external_categories > 0)
                     .map((s) => (
@@ -311,71 +303,71 @@ export default function ImportPage() {
             )}
             <div className="flex flex-wrap gap-4">
               <Checkbox checked={opt.match} onChange={(v) => setOpt({ ...opt, match: v })}>
-                Автосопоставление
+                {t("imp.match")}
               </Checkbox>
               <Checkbox checked={opt.adopt} onChange={(v) => setOpt({ ...opt, adopt: v })}>
-                Принять несопоставленные
+                {t("imp.adopt")}
               </Checkbox>
               {kind === "attributes" && (
                 <Checkbox checked={opt.bind} onChange={(v) => setOpt({ ...opt, bind: v })}>
-                  Привязать к категориям
+                  {t("imp.bind")}
                 </Checkbox>
               )}
               <Checkbox checked={opt.full} onChange={(v) => setOpt({ ...opt, full: v })}>
-                Полная выгрузка (отметить отсутствующие)
+                {t("imp.full")}
               </Checkbox>
               <Checkbox checked={opt.strict} onChange={(v) => setOpt({ ...opt, strict: v })}>
-                Строго (ошибка — отмена)
+                {t("imp.strict")}
               </Checkbox>
             </div>
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
               <Button variant="secondary" disabled={!file || !source || !runOk} loading={busy === "dry"} onClick={() => run(true)}>
-                <RefreshCw className="h-4 w-4" /> Проверить (dry-run)
+                <RefreshCw className="h-4 w-4" /> {t("imp.dry")}
               </Button>
               <Button variant="primary" disabled={!file || !source || !runOk} loading={busy === "run"} onClick={() => run(false)}>
-                <Play className="h-4 w-4" /> Импортировать
+                <Play className="h-4 w-4" /> {t("imp.run")}
               </Button>
             </div>
           </div>
         </Card>
         <Card>
-          <CardHeader title="Предварительный просмотр" sub="Разбор в браузере, до отправки на сервер" />
-          <div className="p-4">{preview ?? <Empty>Выберите файл</Empty>}</div>
+          <CardHeader title={t("imp.preview")} sub={t("imp.previewSub")} />
+          <div className="p-4">{preview ?? <Empty>{t("imp.noFile")}</Empty>}</div>
         </Card>
-      </div>
+      </div>)}
 
-      {(res || err) && (
+      {kind !== "products" && (res || err) && (
         <Card>
           <CardHeader
             title={
               <span className="flex items-center gap-2">
-                Результат {res?.result?.dry_run ? <Badge tone="sky">dry-run: в базу ничего не записано</Badge> : null}
+                {t("imp.result")} {res?.result?.dry_run ? <Badge tone="sky">{t("imp.nothing")}</Badge> : null}
                 {typeof res?.result?.status === "string" && <StatusBadge value={res.result.status as string} />}
               </span>
             }
-            sub={res?.result?.job_id ? `Задание импорта #${res.result.job_id}` : undefined}
+            sub={res?.result?.job_id ? `${t("imp.job")} #${res.result.job_id}` : undefined}
           />
           {err && <ErrorBox error={err.msg} detail={err.detail} />}
           {res && (
             <div className="grid gap-4 p-4 xl:grid-cols-[minmax(240px,320px)_1fr]">
-              <Stats s={res.result} />
-              <Issues issues={res.issues_sample} />
+              <ImportStats s={res.result} />
+              <IssueTable issues={res.issues_sample} />
             </div>
           )}
         </Card>
       )}
 
       <Card>
-        <CardHeader title="История импорта" />
+        <CardHeader title={t("imp.history")} />
         {!can("import:read") ? (
-          <Empty>Нужен токен с правом import:read</Empty>
+          <Empty>{t("imp.needRead")}</Empty>
         ) : (
           <>
             <ErrorBox error={history.error} onRetry={history.reload} />
             {history.loading && !history.data && <Spinner />}
             {history.data && (
               <>
-                <Table head={["#", "Источник", "Тип", "Режим", "Статус", "Прочитано", "Ошибки", "Запустил", "Начало", "Конец"]} empty={history.data.items.length === 0}>
+                <Table head={["#", t("col.source"), t("col.type"), t("col.mode"), t("col.status"), t("stat.read"), t("col.errors"), t("col.by"), t("col.start"), t("col.end")]} empty={history.data.items.length === 0}>
                   {history.data.items.map((j) => (
                     <tr key={j.id} className={`cursor-pointer hover:bg-slate-50 ${jobId === j.id ? "bg-sky-50" : ""}`} onClick={() => setJobId(j.id)}>
                       <Td className="tabular-nums">{j.id}</Td>
@@ -386,7 +378,7 @@ export default function ImportPage() {
                         {j.job_type}
                         {typeof j.params?.stage === "string" && <div className="text-slate-400">{j.params.stage as string}</div>}
                       </Td>
-                      <Td>{j.is_dry_run ? <Badge tone="sky">dry-run</Badge> : <Badge>запись</Badge>}</Td>
+                      <Td>{j.is_dry_run ? <Badge tone="sky">dry-run</Badge> : <Badge>{t("imp.write")}</Badge>}</Td>
                       <Td>
                         <StatusBadge value={j.status} />
                       </Td>
@@ -410,23 +402,35 @@ export default function ImportPage() {
 
       {jobId && (
         <Card>
-          <CardHeader title={`Задание импорта #${jobId}`} actions={<Button size="sm" variant="ghost" onClick={() => setJobId(null)}>Закрыть</Button>} />
-          <ErrorBox error={job.error} />
+          <CardHeader title={`${t("imp.job")} #${jobId}`} actions={<Button size="sm" variant="ghost" onClick={() => setJobId(null)}>{t("ui.close")}</Button>} />
+          <ErrorBox error={job.error ?? jobErr} />
           {job.loading && !job.data && <Spinner />}
           {job.data && (
             <div className="grid gap-4 p-4 xl:grid-cols-[minmax(240px,320px)_1fr]">
               <div className="space-y-2">
                 <KV
                   items={[
-                    ["Источник", <Code key="s">{job.data.source}</Code>],
-                    ["Тип", job.data.job_type],
-                    ["Статус", <StatusBadge key="st" value={job.data.status} />],
-                    ["Ошибка", job.data.error_message ?? "—"],
+                    [t("col.source"), <Code key="s">{job.data.source}</Code>],
+                    [t("col.type"), job.data.job_type],
+                    [t("col.status"), <StatusBadge key="st" value={job.data.status} />],
+                    [t("col.error"), job.data.error_message ?? "—"],
                   ]}
                 />
-                <Stats s={job.data.stats} />
+                <ImportStats s={job.data.stats} />
               </div>
-              <Issues issues={job.data.issues} />
+              <div className="min-w-0 space-y-2">
+                {job.data.job_type === "product_xlsx" && job.data.issues.length > 0 && (
+                  <div className="flex justify-end">
+                    <Button size="sm" onClick={() => downloadFile(`/admin/import-jobs/${jobId}/report.csv`, `import-${jobId}-report.csv`).catch((e) => setJobErr(errorMessage(e, lang)))}>
+                      <Download className="h-3.5 w-3.5" /> {t("prod.report")}
+                    </Button>
+                  </div>
+                )}
+                <IssueTable issues={job.data.issues} />
+                {job.data.issues.length >= 200 && job.data.job_type === "product_xlsx" && (
+                  <p className="text-xs text-slate-500">{t("imp.shown", { n: job.data.issues.length, t: Number(job.data.stats.errors ?? 0) + Number(job.data.stats.warnings ?? 0) })}</p>
+                )}
+              </div>
             </div>
           )}
         </Card>

@@ -46,10 +46,84 @@ func (s *Store) ConfirmMapping(ctx context.Context, id int64, mappingType string
 		mappingType = "exact"
 	}
 	var d MappingDecision
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) (err error) {
 		if err := setActor(ctx, tx, a); err != nil {
 			return err
 		}
+		d, err = confirmMappingTx(ctx, tx, id, mappingType, a)
+		return err
+	})
+	return d, err
+}
+
+// MapExternalCategory maps an external category to an internal one chosen by an operator (match_method manual) and
+// confirms the mapping. With replace, an existing confirmed exact mapping to another category is rejected first.
+func (s *Store) MapExternalCategory(ctx context.Context, source, code string, categoryID int64, mappingType string, replace bool, a Actor) (MappingDecision, error) {
+	if mappingType == "" {
+		mappingType = "exact"
+	}
+	src, err := s.Source(ctx, source)
+	if err != nil {
+		return MappingDecision{}, err
+	}
+	var d MappingDecision
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := setActor(ctx, tx, a); err != nil {
+			return err
+		}
+		var system bool
+		err := tx.QueryRow(ctx, `SELECT is_system FROM categories WHERE id = $1`, categoryID).Scan(&system)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: category %d", ErrNotFound, categoryID)
+		}
+		if err != nil {
+			return err
+		}
+		if system {
+			return fmt.Errorf("%w: a system category cannot be a mapping target", ErrInvalidState)
+		}
+		var cur, curCat int64
+		err = tx.QueryRow(ctx, `SELECT id, category_id FROM category_external_mappings WHERE data_source_id = $1 AND external_code = $2
+			AND status = 'confirmed' AND mapping_type = 'exact' FOR UPDATE`, src.ID, code).Scan(&cur, &curCat)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if cur != 0 && mappingType == "exact" {
+			if curCat == categoryID {
+				d = MappingDecision{MappingID: cur, Status: "confirmed", CategoryID: curCat, ExternalCode: code}
+				return nil
+			}
+			if !replace {
+				return ErrAlreadyMapped
+			}
+			if _, err := rejectMappingTx(ctx, tx, cur, "replaced by an operator", a); err != nil {
+				return err
+			}
+		}
+		var id int64
+		err = tx.QueryRow(ctx, `INSERT INTO category_external_mappings AS m (data_source_id, external_code, external_title,
+			external_parent_code, external_path, external_level, category_id, status, match_method, confidence)
+			SELECT e.data_source_id, e.external_code, coalesce(e.names->>'ru', e.names->>'en'), e.parent_code,
+			       array_to_string(e.path_codes, ' > '), e.level, $3, 'proposed', 'manual', 1
+			FROM external_categories e WHERE e.data_source_id = $1 AND e.external_code = $2
+			ON CONFLICT (data_source_id, external_code, category_id) DO UPDATE
+			  SET status = 'proposed', match_method = 'manual', confidence = 1, confirmed_by = NULL, confirmed_at = NULL
+			RETURNING id`, src.ID, code, categoryID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: external category %q of source %s", ErrNotFound, code, source)
+		}
+		if err != nil {
+			return err
+		}
+		d, err = confirmMappingTx(ctx, tx, id, mappingType, a)
+		return err
+	})
+	return d, err
+}
+
+func confirmMappingTx(ctx context.Context, tx pgx.Tx, id int64, mappingType string, a Actor) (MappingDecision, error) {
+	var d MappingDecision
+	err := func() error {
 		var status string
 		var src int64
 		err := tx.QueryRow(ctx, `SELECT status, data_source_id, external_code, category_id FROM category_external_mappings
@@ -90,7 +164,7 @@ func (s *Store) ConfirmMapping(ctx context.Context, id int64, mappingType string
 		}
 		d.MappingID, d.Status = id, "confirmed"
 		return nil
-	})
+	}()
 	return d, err
 }
 
@@ -98,10 +172,19 @@ func (s *Store) ConfirmMapping(ctx context.Context, id int64, mappingType string
 // the external identifier, so the node can be mapped again.
 func (s *Store) RejectMapping(ctx context.Context, id int64, reason string, a Actor) (MappingDecision, error) {
 	var d MappingDecision
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) (err error) {
 		if err := setActor(ctx, tx, a); err != nil {
 			return err
 		}
+		d, err = rejectMappingTx(ctx, tx, id, reason, a)
+		return err
+	})
+	return d, err
+}
+
+func rejectMappingTx(ctx context.Context, tx pgx.Tx, id int64, reason string, a Actor) (MappingDecision, error) {
+	var d MappingDecision
+	err := func() error {
 		var status, mtype string
 		var src int64
 		err := tx.QueryRow(ctx, `SELECT status, mapping_type, data_source_id, external_code, category_id
@@ -129,7 +212,7 @@ func (s *Store) RejectMapping(ctx context.Context, id int64, reason string, a Ac
 		}
 		d.MappingID, d.Status = id, "rejected"
 		return nil
-	})
+	}()
 	return d, err
 }
 

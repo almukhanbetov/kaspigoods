@@ -23,6 +23,12 @@ coverage.*
 !/data/**/.gitkeep
 !/data/**/README.md
 
+# файлы поставщиков: только вымышленный шаблон
+*.xlsx
+*.xls
+*.xlsm
+!/docs/templates/products-import-template.xlsx
+
 # IDE / OS
 .idea/
 .vscode/

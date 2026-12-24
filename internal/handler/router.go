@@ -12,6 +12,7 @@ import (
 	"kaspigoods/internal/catalog"
 	"kaspigoods/internal/classifier"
 	"kaspigoods/internal/domain"
+	"kaspigoods/internal/productimport"
 	"kaspigoods/internal/translate"
 )
 
@@ -143,6 +144,18 @@ func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options
 	a.PATCH("/attribute-options/:id", need(domain.PermCatalogWrite), mg.UpdateOption)
 	a.POST("/attribute-groups", need(domain.PermCatalogWrite), mg.CreateGroup)
 	a.GET("/import-jobs", need(domain.PermImportRead), mg.ImportJobs)
+
+	// products from XLSX: structure, dry run / import, report, manual review queue
+	pi := ProductImport{Store: &productimport.Store{Pool: pool}, Classifier: store, Log: log, MaxUpload: opt.MaxUploadBytes, busy: make(chan struct{}, 2)}
+	a.POST("/imports/products/analyze", need(domain.PermImportRun), pi.Analyze)
+	a.POST("/imports/products", need(domain.PermImportRun), pi.Import)
+	a.GET("/imports/products/template.xlsx", need(domain.PermImportRead), pi.Template)
+	a.GET("/import-jobs/:id/report.csv", need(domain.PermImportRead), pi.Report)
+	a.GET("/product-reviews", need(domain.PermImportRead), pi.Reviews)
+	a.POST("/product-reviews/:id/resolve", need(domain.PermMappingConfirm), pi.Resolve)
+	a.POST("/external-categories/map", need(domain.PermMappingConfirm), pi.MapCategory)
+	a.POST("/sources/:code/products/classify", need(domain.PermImportRun), pi.Classify)
+	a.GET("/products/:id/source-records", need(domain.PermCatalogRead), pi.SourceRecords)
 
 	r.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "not_found"}) })
 	return r

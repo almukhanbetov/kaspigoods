@@ -244,7 +244,7 @@ func (s *Store) PublicProductCard(ctx context.Context, ref, locale, city string)
 		return p, err
 	}
 	for _, o := range p.Offers {
-		if o.Price != nil && (p.MinPrice == nil || *o.Price < *p.MinPrice) {
+		if o.Price != nil && (p.MinPrice == nil || cheaper(o, *p.MinPrice, p.Currency)) {
 			p.MinPrice, p.Currency = o.Price, o.Currency
 		}
 	}
@@ -267,6 +267,16 @@ func (s *Store) PublicProductCard(ctx context.Context, ref, locale, city string)
 		return p, err
 	}
 	return p, nil
+}
+
+// cheaper reports whether offer o replaces the current minimum: KZT wins over other currencies, amounts are
+// compared only within one currency.
+func cheaper(o PublicOffer, minPrice float64, currency *string) bool {
+	oc, mc := deref(o.Currency), deref(currency)
+	if oc != mc {
+		return oc == "KZT"
+	}
+	return *o.Price < minPrice
 }
 
 // displaySQL renders an attribute value (alias v, attribute a, option o, units vu/au) in locale $2.

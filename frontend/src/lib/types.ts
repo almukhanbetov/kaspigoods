@@ -243,6 +243,8 @@ export interface Issue {
   message: string;
   external_code?: string;
   line?: number;
+  field?: string;
+  value?: string;
 }
 
 export interface JobDetail {

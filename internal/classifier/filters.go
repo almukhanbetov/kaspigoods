@@ -379,7 +379,7 @@ func (s *Store) Products(ctx context.Context, q ProductQuery) (ProductResult, er
 		b.slug, (SELECT m.source_url FROM product_media m WHERE m.product_id = p.id AND m.media_type = 'image' AND m.source_url IS NOT NULL
 		         ORDER BY m.is_primary DESC, m.sort_order, m.id LIMIT 1),
 		(SELECT op.currency::text FROM seller_products sp JOIN offers o ON o.seller_product_id = sp.id JOIN offer_prices op ON op.offer_id = o.id
-		 WHERE sp.product_id = p.id AND op.amount = d.min_price LIMIT 1)
+		 WHERE sp.product_id = p.id AND op.amount = d.min_price AND op.currency = 'KZT' LIMIT 1)
 		FROM product_search_documents d JOIN products p ON p.id = d.product_id JOIN data_sources s ON s.id = p.data_source_id
 		LEFT JOIN brands b ON b.id = d.brand_id
 		WHERE `+where+` ORDER BY `+order+` LIMIT `+strconv.Itoa(q.Limit)+` OFFSET `+strconv.Itoa(max(q.Offset, 0)), a.v...)

@@ -3,14 +3,14 @@
 import { useState } from "react";
 import type { CategoryNode } from "@/lib/types";
 import { CategoryTree } from "./category-tree";
-import { Button, ClassBadge, Code, Modal, Notice } from "./ui";
+import { Button, ClassBadge, Code, Modal, Notice, useTr } from "./ui";
 
 /** Модальный выбор категории из дерева (с поиском). */
 export function CategoryPicker({
   open,
   onClose,
   onPick,
-  title = "Выбор категории",
+  title,
   leafHint = true,
 }: {
   open: boolean;
@@ -19,16 +19,17 @@ export function CategoryPicker({
   title?: string;
   leafHint?: boolean;
 }) {
+  const t = useTr();
   const [sel, setSel] = useState<CategoryNode | null>(null);
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={title}
+      title={title ?? t("picker.title")}
       wide
       footer={
         <>
-          <Button onClick={onClose}>Отмена</Button>
+          <Button onClick={onClose}>{t("ui.cancel")}</Button>
           <Button
             variant="primary"
             disabled={!sel}
@@ -37,7 +38,7 @@ export function CategoryPicker({
               onClose();
             }}
           >
-            Выбрать
+            {t("picker.pick")}
           </Button>
         </>
       }
@@ -46,11 +47,11 @@ export function CategoryPicker({
         <CategoryTree selected={sel?.id} onSelect={setSel} className="min-h-0 flex-1 rounded border border-slate-200" />
         {sel && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            Выбрано: <b>{sel.name}</b> <Code>{sel.code}</Code> <ClassBadge value={sel.data_class} />
+            {t("picker.picked")}: <b>{sel.name}</b> <Code>{sel.code}</Code> <ClassBadge value={sel.data_class} />
           </div>
         )}
         {leafHint && sel && !sel.is_leaf && (
-          <Notice tone="amber">Категория не конечная: опубликовать товар можно только в конечной категории (правило validate_product).</Notice>
+          <Notice tone="amber">{t("picker.notLeaf")}</Notice>
         )}
       </div>
     </Modal>

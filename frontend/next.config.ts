@@ -12,6 +12,9 @@ const config: NextConfig = {
   // Самодостаточный server.js для Docker-образа: frontend/Dockerfile задаёт NEXT_OUTPUT=standalone.
   // Локальные `next dev` / `next start` работают как раньше.
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // Импорт файлов идёт через прокси /api/v1: стандартные 30 с и 10 МБ для больших XLSX малы.
+  // Допустимый размер файла проверяет backend (API_MAX_UPLOAD_MB, для товаров — 20 МиБ).
+  experimental: { proxyTimeout: 600_000, proxyClientMaxBodySize: "64mb" },
   async rewrites() {
     return [
       { source: "/api/v1/:path*", destination: `${backend}/api/v1/:path*` },

@@ -79,6 +79,8 @@ type Issue struct {
 	Message      string   `json:"message"`
 	ExternalCode string   `json:"external_code,omitempty"`
 	Line         int      `json:"line,omitempty"`
+	Field        string   `json:"field,omitempty"` // source field (product import)
+	Value        string   `json:"value,omitempty"` // source value; restricted values are masked by the importer
 }
 
 // Issues is a list of issues with helpers.

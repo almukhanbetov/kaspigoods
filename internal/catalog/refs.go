@@ -230,6 +230,7 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 			return nil, err
 		}
 		if len(jobs) > 0 {
+			jobs[0].hidePrivate()
 			out[i].LastImport = &jobs[0]
 		}
 	}

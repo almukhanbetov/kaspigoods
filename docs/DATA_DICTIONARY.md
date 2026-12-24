@@ -1,8 +1,8 @@
 # KASPIGOODS — словарь данных
 
-> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 17, 2026-12-23 19:31 UTC). Не редактировать вручную.
+> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 18, 2026-12-24 18:07 UTC). Не редактировать вручную.
 
-Таблиц: 60
+Таблиц: 63
 
 ## `api_clients`
 
@@ -827,6 +827,28 @@ END |  |
 | `data_source_id` | `bigint` |  |  |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
+## `product_import_reviews`
+
+Очередь ручной проверки импорта товаров: отсутствующие, неоднозначные и конфликтующие значения
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `external_id` | `text` | NOT NULL |  |  |
+| `product_id` | `bigint` |  |  |  |
+| `reason_code` | `text` | NOT NULL |  |  |
+| `field` | `text` | NOT NULL | ''::text |  |
+| `source_value` | `text` | NOT NULL | ''::text |  |
+| `source_line` | `integer` |  |  |  |
+| `status` | `text` | NOT NULL | 'open'::text |  |
+| `note` | `text` |  |  |  |
+| `resolved_by` | `text` |  |  |  |
+| `resolved_at` | `timestamp with time zone` |  |  |  |
+| `last_import_job_id` | `bigint` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
 ## `product_media`
 
 Изображения и видео товара с правами использования
@@ -886,6 +908,39 @@ END |  |
 | `min_price` | `numeric(14,2)` |  |  |  |
 | `offers_count` | `integer` | NOT NULL | 0 |  |
 | `has_stock` | `boolean` | NOT NULL | false |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `product_source_records`
+
+Товар в источнике импорта: внешний UUID, поля поставщика, последние записанные импортом значения (applied)
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `external_id` | `text` | NOT NULL |  |  |
+| `product_id` | `bigint` | NOT NULL |  |  |
+| `external_category_code` | `text` |  |  |  |
+| `record_type` | `text` |  |  |  |
+| `supplier_code` | `text` |  |  |  |
+| `supplier_article` | `text` |  |  |  |
+| `external_code` | `text` |  |  |  |
+| `supplier_name` | `text` |  |  | Поставщик из исходного файла; не продавец (sellers) |
+| `unit_id` | `bigint` |  |  |  |
+| `unit_raw` | `text` |  |  |  |
+| `vat_raw` | `text` |  |  |  |
+| `tnved_code` | `text` |  |  |  |
+| `weight` | `numeric` |  |  |  |
+| `volume` | `numeric` |  |  |  |
+| `barcodes_raw` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `is_archived` | `boolean` | NOT NULL | false |  |
+| `applied` | `jsonb` | NOT NULL | '{}'::jsonb | Значения, записанные импортом последними: если текущее значение каталога отличается — его изменил редактор |
+| `record_sha256` | `bytea` | NOT NULL |  |  |
+| `raw_import_record_id` | `bigint` |  |  |  |
+| `first_import_job_id` | `bigint` |  |  |  |
+| `last_import_job_id` | `bigint` |  |  |  |
+| `last_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
 ## `product_translations`
@@ -1041,6 +1096,20 @@ SKU продавца и его сопоставление с вариантом 
 | `offer_id` | `bigint` | NOT NULL |  |  |
 | `quantity` | `integer` | NOT NULL | 0 |  |
 | `reserved` | `integer` | NOT NULL | 0 |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `supplier_purchase_terms`
+
+ОГРАНИЧЕННЫЙ ДОСТУП: закупочные и минимальные цены поставщика; выдаются только с правом purchase:read
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `source_record_id` | `bigint` | NOT NULL |  |  |
+| `purchase_price` | `numeric(14,2)` |  |  |  |
+| `purchase_currency` | `character(3)` |  |  |  |
+| `min_price` | `numeric(14,2)` |  |  |  |
+| `min_currency` | `character(3)` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
 ## `sync_checkpoints`

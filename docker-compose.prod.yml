@@ -101,6 +101,8 @@ services:
       DB_MIN_CONNS: "1"
       API_PUBLIC_READ: ${API_PUBLIC_READ:-true}
       API_MAX_UPLOAD_MB: ${API_MAX_UPLOAD_MB:-64}
+      # Мягкий предел памяти Go: ниже KG_API_MEM_LIMIT, чтобы разбор больших XLSX не приводил к OOM.
+      GOMEMLIMIT: ${KG_API_GOMEMLIMIT:-160MiB}
       ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:-}
       TRANSLATE_PROVIDER: ${TRANSLATE_PROVIDER:-none}
       GOOGLE_TRANSLATE_API_KEY: ${GOOGLE_TRANSLATE_API_KEY:-}
