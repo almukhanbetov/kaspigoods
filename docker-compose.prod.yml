@@ -1,0 +1,162 @@
+# KASPIGOODS — production-стек (catalog.qurylys-b2b.kz).
+#
+# Запуск на VPS выполняет deploy/remote/kaspigoods-remote.sh (из workflow deploy.yml):
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --wait
+#
+# Изоляция от других проектов на сервере (QURYLYS):
+#   * свой compose-проект "kaspigoods" и свои контейнеры;
+#   * собственный PostgreSQL в контейнере, отдельный том ${KG_STACK}_pgdata, порт наружу не публикуется;
+#   * отдельные сети: ${KG_STACK}_db (internal, без выхода наружу) и ${KG_STACK}_web;
+#   * наружу только 127.0.0.1:13100 (frontend) и 127.0.0.1:18100 (API) — доступ через Nginx хоста.
+#
+# Переменные (.env рядом с файлом, права 600; шаблон deploy/env.production.example):
+#   KG_IMAGE_TAG        тег образов в GHCR (git SHA), обязателен
+#   POSTGRES_PASSWORD   пароль БД, обязателен
+#   ADMIN_BOOTSTRAP_TOKEN  токен первичной настройки (>= 32 символов) или пусто
+
+name: kaspigoods
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+x-db-url: &db-url postgres://${POSTGRES_USER:-kaspigoods}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-kaspigoods}?sslmode=disable
+
+services:
+  postgres:
+    <<: *hardening
+    image: ${KG_POSTGRES_IMAGE:-postgres:17.11}
+    # VPS: 2 vCPU / 2 ГБ RAM, рядом работает QURYLYS — лимиты подобраны с запасом для соседей.
+    mem_limit: ${KG_POSTGRES_MEM_LIMIT:-448m}
+    cpus: ${KG_POSTGRES_CPUS:-1.0}
+    shm_size: 128m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kaspigoods}
+      POSTGRES_USER: ${POSTGRES_USER:-kaspigoods}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      TZ: UTC
+    command:
+      - postgres
+      - -c
+      - max_connections=40
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=2000
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  # Миграции Goose (встроены в importer): одноразовый запуск перед API при каждом деплое.
+  migrate:
+    <<: *hardening
+    image: ghcr.io/almukhanbetov/kaspigoods-backend:${KG_IMAGE_TAG:?KG_IMAGE_TAG is required}
+    restart: "no"
+    entrypoint: ["/app/importer", "migrate", "up"]
+    environment:
+      DATABASE_URL: *db-url
+      APP_ENV: production
+      DB_MAX_CONNS: "2"
+      DB_STATEMENT_TIMEOUT: 10m
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 128m
+    networks: [db]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *hardening
+    image: ghcr.io/almukhanbetov/kaspigoods-backend:${KG_IMAGE_TAG:?KG_IMAGE_TAG is required}
+    entrypoint: ["/app/api"]
+    environment:
+      DATABASE_URL: *db-url
+      HTTP_ADDR: ":8088"
+      APP_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
+      DB_MIN_CONNS: "1"
+      API_PUBLIC_READ: ${API_PUBLIC_READ:-true}
+      API_MAX_UPLOAD_MB: ${API_MAX_UPLOAD_MB:-64}
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:-}
+      TRANSLATE_PROVIDER: ${TRANSLATE_PROVIDER:-none}
+      GOOGLE_TRANSLATE_API_KEY: ${GOOGLE_TRANSLATE_API_KEY:-}
+    ports:
+      - "127.0.0.1:${KG_API_PORT:-18100}:8088"
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: ${KG_API_MEM_LIMIT:-192m}
+    cpus: ${KG_API_CPUS:-1.0}
+    networks: [db, web]
+    healthcheck:
+      test: ["CMD", "/app/api", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    <<: *hardening
+    image: ghcr.io/almukhanbetov/kaspigoods-frontend:${KG_IMAGE_TAG:?KG_IMAGE_TAG is required}
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:${KG_WEB_PORT:-13100}:3000"
+    read_only: true
+    tmpfs:
+      - /app/.next/cache:uid=1000,gid=1000,size=64m
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    mem_limit: ${KG_WEB_MEM_LIMIT:-320m}
+    cpus: ${KG_WEB_CPUS:-1.0}
+    networks: [web]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+    name: ${KG_STACK:-kaspigoods_prod}_pgdata
+
+networks:
+  db:
+    name: ${KG_STACK:-kaspigoods_prod}_db
+    internal: true
+  web:
+    name: ${KG_STACK:-kaspigoods_prod}_web

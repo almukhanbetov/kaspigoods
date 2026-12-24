@@ -1,0 +1,153 @@
+name: Deploy
+
+# Только ручной запуск. Автоматического деплоя по push нет.
+#   action=ssh-check  — проверка SSH и окружения VPS (только чтение, ничего не меняет)
+#   action=status     — состояние контейнеров KASPIGOODS (только чтение)
+#   action=deploy     — выкатка образов GHCR с тегом image_tag; требует environment "production"
+#
+# Secrets: VPS_HOST, VPS_PORT, VPS_USER, VPS_SSH_KEY, VPS_KNOWN_HOSTS.
+# Подлинность сервера проверяется по VPS_KNOWN_HOSTS (StrictHostKeyChecking=yes), отключать нельзя.
+# На сервере ключ ограничен принудительной командой /opt/kaspigoods/bin/kaspigoods-remote.sh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "ssh-check | status | deploy"
+        type: choice
+        options: [ssh-check, status, deploy]
+        default: ssh-check
+      image_tag:
+        description: "deploy: 40-символьный git SHA образов в GHCR (пусто = текущий коммит)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  BACKEND_IMAGE: ghcr.io/almukhanbetov/kaspigoods-backend
+  FRONTEND_IMAGE: ghcr.io/almukhanbetov/kaspigoods-frontend
+  PUBLIC_URL: https://catalog.qurylys-b2b.kz
+
+jobs:
+  remote-readonly:
+    name: VPS ${{ inputs.action }} (read-only)
+    if: inputs.action != 'deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Configure SSH (strict host key checking)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: .github/scripts/ssh-setup.sh
+
+      - name: SSH ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          cmd="${{ inputs.action == 'status' && 'status' || 'check' }}"
+          ssh kg-vps "$cmd" < /dev/null
+
+      - name: Public endpoint (informational)
+        if: always()
+        continue-on-error: true
+        run: |
+          for u in "$PUBLIC_URL/health/ready" "$PUBLIC_URL/"; do
+            echo "$u -> $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$u" || echo fail)"
+          done
+
+      - name: Remove SSH material
+        if: always()
+        run: rm -f "$HOME/.ssh/kg_deploy" "$HOME/.ssh/kg_known_hosts" "$HOME/.ssh/config"
+
+  deploy:
+    name: Deploy to production
+    if: inputs.action == 'deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Настройте в Settings → Environments → production: Required reviewers и ветку main.
+    environment:
+      name: production
+      url: https://catalog.qurylys-b2b.kz
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Resolve image tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$GITHUB_SHA}"
+          if ! printf '%s' "$tag" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::image_tag must be a 40-character git SHA"; exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::deploy is allowed only from main"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Verify images exist in GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
+          for img in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+            docker manifest inspect "$img:$TAG" > /dev/null || { echo "::error::$img:$TAG not found in GHCR (wait for CI)"; exit 1; }
+            echo "found $img:$TAG"
+          done
+          docker logout ghcr.io > /dev/null
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Configure SSH (strict host key checking)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: .github/scripts/ssh-setup.sh
+
+      - name: Pre-deploy check
+        run: ssh kg-vps check < /dev/null
+
+      - name: Deploy
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Токен GITHUB_TOKEN (действует только во время job) передаётся через stdin, не в аргументах.
+          printf '%s\n' "$GHCR_TOKEN" | ssh kg-vps "deploy $TAG"
+
+      - name: Verify public endpoint
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 20); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_URL/health/ready" || true)"
+            [ "$code" = "200" ] && { echo "$PUBLIC_URL/health/ready -> 200"; exit 0; }
+            sleep 3
+          done
+          echo "::warning::$PUBLIC_URL/health/ready is not 200 (last: $code). Check Nginx/TLS for the domain."
+
+      - name: Remove SSH material
+        if: always()
+        run: rm -f "$HOME/.ssh/kg_deploy" "$HOME/.ssh/kg_known_hosts" "$HOME/.ssh/config"

@@ -4,11 +4,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -21,6 +24,10 @@ import (
 var version = "dev"
 
 func main() {
+	// "api healthcheck": проверка для Docker HEALTHCHECK в distroless-образе (без shell и curl).
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(os.Args[2:]))
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("api stopped", "error", err)
@@ -77,4 +84,35 @@ func run(log *slog.Logger) error {
 	defer cancel()
 	log.Info("api shutting down")
 	return srv.Shutdown(shutdownCtx)
+}
+
+// healthcheck запрашивает /health/ready локального процесса и возвращает код выхода 0 при HTTP 200.
+// Адрес берётся из аргумента или из HTTP_ADDR (порт), конфигурация и база данных не загружаются.
+func healthcheck(args []string) int {
+	url := ""
+	if len(args) > 0 {
+		url = args[0]
+	} else {
+		addr := os.Getenv("HTTP_ADDR")
+		if addr == "" {
+			addr = ":8088"
+		}
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil || port == "" {
+			port = "8088"
+		}
+		url = "http://127.0.0.1:" + port + "/health/ready"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "healthcheck:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthcheck: status", resp.StatusCode)
+		return 1
+	}
+	return 0
 }

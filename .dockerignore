@@ -1,0 +1,23 @@
+# Контекст сборки backend-образа: только Go-код, миграции и seeds.
+# Секреты, данные, frontend и служебные файлы в образ не попадают.
+.git
+.github
+.env
+.env.*
+*.pem
+*.key
+*.p12
+secrets/
+bin/
+dist/
+data/
+docs/
+frontend/
+deploy/
+tests/
+coverage.*
+*.test
+*.out
+.idea/
+.vscode/
+docker-compose*.yml
