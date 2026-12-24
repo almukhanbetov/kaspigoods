@@ -963,3 +963,36 @@ SELECT * FROM (
 | Источники `google_product_taxonomy` (file_import) и `kaspi_fixtures` (demo) | Вторые добавлены, чтобы фикстуры Kaspi никогда не смешивались с `kaspi_api`. |
 
 Почему отдельная таблица, а не строки `category_external_mappings` со статусом `unmapped`: сопоставление — это связь многие-ко-многим (один внешний узел, несколько кандидатов). Названия по языкам, родитель, присутствие в источнике и хеш выгрузки относятся к самому узлу. Если хранить их в сопоставлениях, они дублировались бы по всем кандидатам и не давали бы проверить дерево источника (родители и циклы) до сопоставления.
+
+## 12. Изменения STAGE 04 — классификатор характеристик (миграция 00017)
+
+| Объект | Назначение |
+|---|---|
+| `data_sources.license_status` (`verified` / `not_required` / `not_stated` / `restricted`), `usage_scope` (`production` / `development` / `demo`) | Условия использования источника и допустимая область. CHECK `data_sources_demo_scope`: демо-источник — только `demo`. Google Product Taxonomy: `not_stated` + `development` (внешний классификатор для разработки и сопоставления). |
+| Источник `kaspigoods_core` | Редакционные решения KASPIGOODS (базовые характеристики, синонимы). Не данные Kaspi. |
+| `category_data_classes` (новая версия) | Добавлен класс `license_pending`: размещение подтверждено, но у источника нет проверенных условий (`usage_scope <> production` или лицензия не `verified`/`not_required`). |
+| `category_synonyms`, `attribute_synonyms`, `attribute_option_synonyms` | Синонимы ru/kk/en: `term`, вычисляемый `term_normalized` (уникален для сущности и языка), `kind` (synonym, abbreviation, misspelling, search_term, former_name, supplier_term), метод перевода (machine требует провайдера), статус проверки, источник. Используются поиском и сопоставлением; `rejected` не используются. |
+| `attribute_group_translations` | Названия групп характеристик по языкам со статусом проверки (раньше — только jsonb `names`). |
+| `attributes.status` (`proposed` / `confirmed` / `deprecated`), `category_attributes.status` (`proposed` / `confirmed`) | Импортированные характеристики и привязки ждут оператора. Подтверждённую привязку импорт не меняет и не удаляет. |
+| `attribute_data_classes` (представление) | `demo` / `deprecated` / `confirmed` / `imported`. |
+| `catalog_resolve_unit(text)` | Единица по коду, символу или названию с учётом словоформ (ru/kk/en). Неоднозначность → NULL: «г» — грамм, «г.» — год. |
+| `external_attributes` | Характеристики внешнего источника как есть: код, названия, группа, исходный и приведённый тип, множественность, исходная и распознанная единица, `extra` (в т.ч. `derived_*` — вычислено из кода), хеш, ссылка на `raw_import_records`, присутствие в источнике. |
+| `external_attribute_bindings` | Где действует характеристика источника: категория внешнего классификатора (того же или другого источника, FK на `external_categories`), обязательность, фильтр, ось вариантов, исключение. |
+| `external_attribute_values` | Значения справочных характеристик источника и их сопоставление с `attribute_options` (`unmapped` → `proposed`/`confirmed`/`rejected`). |
+| `attribute_external_mappings` | Сопоставление характеристик источников с характеристиками KASPIGOODS: `proposed` → `confirmed`/`rejected`, метод, уверенность, обоснование, `value_transform` (пересчёт единиц). Не более одного подтверждённого на внешнюю характеристику; аудит `mapping_confirm`/`mapping_reject`. |
+| `catalog_match_category_synonyms(source, include_demo)` | Предложения сопоставления категорий по синонимам (0.88). Вызывается вместе с основным сопоставителем. |
+| `catalog_attribute_type_penalty(a, b)` | Совместимость типов: одинаковые 0; enum/multi_enum −0.05; integer/decimal −0.03; число/диапазон −0.10; string↔enum −0.15; иное — несовместимо. |
+| `catalog_match_external_attributes(source, min_similarity, top, include_demo)` | Сопоставитель характеристик: `exact_code` (известный внешний ключ, 1.0) → `exact_title` 0.90 → `normalized_title` 0.85 / по основам 0.82 → синонимы 0.88 → `fuzzy_title` (0.8 × similarity) → `code_label` (0.6 × similarity, для Kaspi без названий). Несовместимые типы и единицы другой величины отбрасываются; +0.08, если характеристика уже действует в сопоставленной категории. Пишет только `proposed`. |
+| `catalog_match_external_values(source)` | Значения → опции подтверждённой характеристики: код (1.0), точное название (0.95) → `confirmed`; нормализованное / по основам / синоним → `proposed`. |
+
+Порядок работы с характеристиками источника:
+
+1. Импорт: `external_attributes` + значения + привязки.
+2. Сопоставление: `proposed`.
+3. Принятие несопоставленных: новые `attributes` со статусом `proposed`, переводы из источника, опции из значений, подтверждённое `one_to_one_import`.
+4. Синхронизация привязок: строки `category_attributes` со статусом `proposed` создаются через подтверждённое сопоставление характеристики и подтверждённое сопоставление категории.
+   - Привязка, которую категория уже наследует от предка с теми же флагами, не дублируется.
+   - Предложенные привязки, исчезнувшие из источника, снимаются, если у товаров ещё нет значений.
+5. Подтверждение оператором.
+
+Наследование по-прежнему вычисляет `category_effective_attributes`.

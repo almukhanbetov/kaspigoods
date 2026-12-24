@@ -59,6 +59,7 @@ BEGIN
   ON CONFLICT (code) DO UPDATE SET names = EXCLUDED.names, sort_order = EXCLUDED.sort_order
   WHERE (g.names, g.sort_order) IS DISTINCT FROM (EXCLUDED.names, EXCLUDED.sort_order);
   SELECT id INTO v FROM attribute_groups WHERE code = p_code;
+  PERFORM pg_temp.tr3('attribute_group_translations', 'group_id', v, ru, kk, en);
   RETURN v;
 END $$;
 

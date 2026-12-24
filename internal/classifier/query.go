@@ -13,7 +13,7 @@ import (
 )
 
 // DataClasses are the values of category_data_classes.data_class.
-var DataClasses = []string{"real", "unconfirmed", "demo", "system"}
+var DataClasses = []string{"real", "license_pending", "unconfirmed", "demo", "system"}
 
 // CategoryNode is a category in API responses. Name is in the requested locale, falling back to ru → en → kk;
 // NameLocale says which locale was used, so a missing translation is visible instead of hidden.
@@ -189,10 +189,15 @@ func (s *Store) List(ctx context.Context, q ListQuery) ([]*CategoryNode, int, er
 	switch {
 	case q.Search != "":
 		p := arg(q.Search)
-		where = append(where, `EXISTS (SELECT 1 FROM category_translations st WHERE st.category_id = c.id
-			AND (catalog_normalize_title(st.name) % catalog_normalize_title(`+p+`) OR st.name ILIKE '%' || `+p+` || '%'))`)
-		order = `(SELECT max(similarity(catalog_normalize_title(st.name), catalog_normalize_title(` + p + `)))
-			FROM category_translations st WHERE st.category_id = c.id) DESC NULLS LAST, c.level, c.id`
+		// names in all locales and the synonyms dictionary (rejected synonyms excluded)
+		where = append(where, `(EXISTS (SELECT 1 FROM category_translations st WHERE st.category_id = c.id
+			AND (catalog_normalize_title(st.name) % catalog_normalize_title(`+p+`) OR st.name ILIKE '%' || `+p+` || '%'))
+			OR EXISTS (SELECT 1 FROM category_synonyms sy WHERE sy.category_id = c.id AND sy.review_status <> 'rejected'
+			AND (sy.term_normalized % catalog_normalize_title(`+p+`) OR sy.term_normalized LIKE '%' || catalog_normalize_title(`+p+`) || '%')))`)
+		order = `greatest((SELECT max(similarity(catalog_normalize_title(st.name), catalog_normalize_title(` + p + `)))
+			FROM category_translations st WHERE st.category_id = c.id),
+			(SELECT max(similarity(sy.term_normalized, catalog_normalize_title(` + p + `)))
+			FROM category_synonyms sy WHERE sy.category_id = c.id AND sy.review_status <> 'rejected')) DESC NULLS LAST, c.level, c.id`
 	case q.ParentID != nil:
 		where = append(where, "c.parent_id = "+arg(*q.ParentID))
 	case q.Roots:
@@ -233,10 +238,11 @@ func (s *Store) List(ctx context.Context, q ListQuery) ([]*CategoryNode, int, er
 	return out, total, rows.Err()
 }
 
-// Translation of a category name.
+// Translation is a localized name (category, attribute, option, group) with its method and review state.
 type Translation struct {
 	Locale       string     `json:"locale"`
 	Name         string     `json:"name"`
+	Description  *string    `json:"description,omitempty"`
 	Method       string     `json:"translation_method"`
 	Provider     *string    `json:"translation_provider,omitempty"`
 	From         *string    `json:"translated_from,omitempty"`
@@ -272,6 +278,7 @@ type CategoryDetail struct {
 	Missing      []string        `json:"missing_locales"`
 	Path         []*CategoryNode `json:"path"`
 	Mappings     []Mapping       `json:"external_mappings"`
+	Synonyms     []Synonym       `json:"synonyms"`
 	Metadata     json.RawMessage `json:"metadata"`
 	Products     int             `json:"products_count"`
 	Attributes   int             `json:"effective_attributes_count"`
@@ -332,7 +339,10 @@ func (s *Store) Category(ctx context.Context, id int64, locale string) (Category
 		d.Path = append(d.Path, p)
 	}
 	prow.Close()
-	d.Mappings, _, err = s.Mappings(ctx, MappingQuery{CategoryID: id, Limit: 100})
+	if d.Mappings, _, err = s.Mappings(ctx, MappingQuery{CategoryID: id, Limit: 100}); err != nil {
+		return d, err
+	}
+	d.Synonyms, err = s.Synonyms(ctx, "category", id, "")
 	return d, err
 }
 
@@ -464,6 +474,19 @@ type Stats struct {
 	Translations []TranslationStat `json:"translation_coverage"`
 	External     []ExternalStat    `json:"external_sources"`
 	Queue        map[string]int    `json:"review_queue_by_method"`
+	Attributes   *AttributeStats   `json:"attributes,omitempty"`
+}
+
+// AttributeStats is the attribute classifier part of the coverage report.
+type AttributeStats struct {
+	ByClass        map[string]int `json:"attributes_by_class"`
+	BindingsStatus map[string]int `json:"bindings_by_status"`
+	External       map[string]int `json:"external_attributes_by_source"`
+	MappingQueue   int            `json:"attribute_mappings_proposed"`
+	ValueQueue     int            `json:"value_mappings_proposed"`
+	ValuesUnmapped int            `json:"values_unmapped"`
+	Synonyms       map[string]int `json:"synonyms_by_entity"`
+	MachineToCheck map[string]int `json:"machine_translations_unreviewed"`
 }
 
 // StatRow counts categories of one class and source.
@@ -577,7 +600,56 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 		}
 		st.Queue[k] = v
 	}
-	return st, rows.Err()
+	if err := rows.Err(); err != nil {
+		return st, err
+	}
+	rows.Close()
+	a, err := s.attributeStats(ctx)
+	st.Attributes = a
+	return st, err
+}
+
+func (s *Store) attributeStats(ctx context.Context) (*AttributeStats, error) {
+	a := &AttributeStats{}
+	maps := []struct {
+		dst *map[string]int
+		sql string
+	}{
+		{&a.ByClass, `SELECT data_class, count(*) FROM attribute_data_classes GROUP BY 1`},
+		{&a.BindingsStatus, `SELECT status, count(*) FROM category_attributes GROUP BY 1`},
+		{&a.External, `SELECT s.code, count(*) FROM external_attributes e JOIN data_sources s ON s.id = e.data_source_id
+			WHERE e.is_present_in_source GROUP BY 1`},
+		{&a.Synonyms, `SELECT 'category/' || locale, count(*) FROM category_synonyms WHERE review_status <> 'rejected' GROUP BY 1
+			UNION ALL SELECT 'attribute/' || locale, count(*) FROM attribute_synonyms WHERE review_status <> 'rejected' GROUP BY 1
+			UNION ALL SELECT 'option/' || locale, count(*) FROM attribute_option_synonyms WHERE review_status <> 'rejected' GROUP BY 1`},
+		{&a.MachineToCheck, `SELECT 'category/' || locale, count(*) FROM category_translations WHERE translation_method = 'machine' AND review_status = 'unreviewed' GROUP BY 1
+			UNION ALL SELECT 'attribute/' || locale, count(*) FROM attribute_translations WHERE translation_method = 'machine' AND review_status = 'unreviewed' GROUP BY 1
+			UNION ALL SELECT 'option/' || locale, count(*) FROM attribute_option_translations WHERE translation_method = 'machine' AND review_status = 'unreviewed' GROUP BY 1
+			UNION ALL SELECT 'group/' || locale, count(*) FROM attribute_group_translations WHERE translation_method = 'machine' AND review_status = 'unreviewed' GROUP BY 1`},
+	}
+	for _, m := range maps {
+		rows, err := s.Pool.Query(ctx, m.sql)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]int{}
+		for rows.Next() {
+			var k string
+			var v int
+			if err := rows.Scan(&k, &v); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[k] = v
+		}
+		rows.Close()
+		*m.dst = out
+	}
+	err := s.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM attribute_external_mappings WHERE status = 'proposed'),
+		(SELECT count(*) FROM external_attribute_values WHERE mapping_status = 'proposed' AND is_present_in_source),
+		(SELECT count(*) FROM external_attribute_values WHERE mapping_status = 'unmapped' AND is_present_in_source)`).
+		Scan(&a.MappingQueue, &a.ValueQueue, &a.ValuesUnmapped)
+	return a, err
 }
 
 // JobDetail is an import job with an issue summary.

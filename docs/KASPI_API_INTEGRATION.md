@@ -80,3 +80,27 @@ values:      [{"code":"мягкая","name":"мягкая"},{"code":"тверд�
 Категории Kaspi плоские. Поэтому при принятии (`--adopt`) они помещаются под системный узел `system.unplaced.kaspi` со статусом `unplaced`, а место в дереве задаётся только подтверждённым сопоставлением. Подробности — в [STAGE_03_REPORT.md](STAGE_03_REPORT.md).
 
 Подключение токена: задать `KASPI_API_TOKEN` в окружении (режим `auto` переключится на API), затем `make kaspi-categories`, проверить очередь `importer categories mappings --source kaspi_api` и выполнить `make kaspi-attributes`. Признак `data_sources.is_authorized` для `kaspi_api` выставляется после первого успешного ответа вручную оператором, после проверки условий использования.
+
+## 7. Характеристики Kaspi (STAGE 04)
+
+`importer kaspi load-attributes [--match] [--adopt] [--full]` (`classifier.LoadKaspiAttributes`, `POST /api/v1/admin/sources/kaspi_api/kaspi-attributes/load`) превращает уже сохранённые ответы GET-запросов (`raw_import_records`: `kaspi.attributes`, `kaspi.attribute_values`) во внешние характеристики. Новых запросов к Kaspi эта команда не делает.
+
+| Поле Kaspi | KASPIGOODS |
+|---|---|
+| `code` | `external_attributes.external_code`; принятая характеристика получает код `kaspi_api:<code>` |
+| `type`: `number` / `enum` / `string` / `boolean` | `decimal` / `enum` (`multi_enum` при `multiValued`) / `string` / `boolean` |
+| `mandatory` | `external_attribute_bindings.is_required` → `category_attributes.is_required` |
+| категория запроса `c` | привязка к `external_categories` того же источника |
+| значения `{code, name}` | `external_attribute_values` (имя — ru), опции с `options_policy = recommended` |
+
+Kaspi не публикует названия характеристик, поэтому KASPIGOODS их не придумывает. Хвост кода после последней «*» сохраняется как `extra.derived_code_label`, сегмент группы — как код группы. Оба помечены как вычисленные из кода (`derived_*`). Характеристики без названий показываются по коду (`name_is_code = true`), пока оператор не задаст название. Сопоставление по метке кода (`code_label`) идёт с пониженным весом, а предложения подтверждает оператор.
+
+Без токена используются фикстуры (`kaspi_fixtures`, класс `demo`): одна категория документации с одной характеристикой и двумя значениями.
+
+Порядок после получения токена:
+
+1. `make kaspi-categories`.
+2. Подтвердить сопоставления категорий.
+3. `make kaspi-attributes`.
+4. `make kaspi-load-attributes`.
+5. Проверить `importer attributes mappings --source kaspi_api`.

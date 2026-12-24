@@ -169,3 +169,120 @@ func (s *Store) ConfirmPlacement(ctx context.Context, categoryID int64, subtree 
 	})
 	return n, err
 }
+
+// RevokePlacement returns confirmed categories (one or a subtree) to placement_status = proposed, so they are
+// again treated as unconfirmed and may be changed by imports. System categories are never touched.
+func (s *Store) RevokePlacement(ctx context.Context, categoryID int64, subtree bool, a Actor) (int, error) {
+	var n int
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := setActor(ctx, tx, a); err != nil {
+			return err
+		}
+		var system bool
+		if err := tx.QueryRow(ctx, `SELECT is_system FROM categories WHERE id = $1`, categoryID).Scan(&system); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if system {
+			return fmt.Errorf("%w: system categories cannot be changed", ErrInvalidState)
+		}
+		tag, err := tx.Exec(ctx, `UPDATE categories c SET placement_status = 'proposed'
+			WHERE c.placement_status = 'confirmed' AND NOT c.is_system
+			  AND (c.id = $1 OR ($2 AND c.id IN (SELECT descendant_id FROM category_closure WHERE ancestor_id = $1)))`, categoryID, subtree)
+		n = int(tag.RowsAffected())
+		return err
+	})
+	return n, err
+}
+
+// SetCategoryActive activates or deactivates a category (optionally with its subtree). Deactivating a category
+// that has published products is refused by the database (catalog_raise).
+func (s *Store) SetCategoryActive(ctx context.Context, categoryID int64, subtree, active bool, a Actor) (int, error) {
+	var n int
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := setActor(ctx, tx, a); err != nil {
+			return err
+		}
+		var system bool
+		if err := tx.QueryRow(ctx, `SELECT is_system FROM categories WHERE id = $1`, categoryID).Scan(&system); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if system {
+			return fmt.Errorf("%w: system categories cannot be changed", ErrInvalidState)
+		}
+		tag, err := tx.Exec(ctx, `UPDATE categories c SET is_active = $3
+			WHERE c.is_active <> $3 AND NOT c.is_system
+			  AND (c.id = $1 OR ($2 AND c.id IN (SELECT descendant_id FROM category_closure WHERE ancestor_id = $1)))`,
+			categoryID, subtree, active)
+		n = int(tag.RowsAffected())
+		return err
+	})
+	return n, err
+}
+
+// ReviewBranch is the review state of a subtree.
+type ReviewBranch struct {
+	CategoryID    int64          `json:"category_id"`
+	Code          string         `json:"code"`
+	Total         int            `json:"total"`
+	ByPlacement   map[string]int `json:"by_placement_status"`
+	ByClass       map[string]int `json:"by_data_class"`
+	Inactive      int            `json:"inactive"`
+	MissingKK     int            `json:"missing_kk"`
+	MachineKK     int            `json:"machine_kk_unreviewed"`
+	ProposedLinks int            `json:"proposed_mappings"`
+	ProposedBinds int            `json:"proposed_attribute_bindings"`
+	SourceLicense string         `json:"source_license_status"`
+	SourceUsage   string         `json:"source_usage_scope"`
+}
+
+// ReviewSummary reports the review state of a category subtree: what confirming the branch would cover.
+func (s *Store) ReviewSummary(ctx context.Context, categoryID int64) (ReviewBranch, error) {
+	r := ReviewBranch{CategoryID: categoryID, ByPlacement: map[string]int{}, ByClass: map[string]int{}}
+	err := s.Pool.QueryRow(ctx, `SELECT c.code, s.license_status, s.usage_scope FROM categories c JOIN data_sources s ON s.id = c.data_source_id
+		WHERE c.id = $1`, categoryID).Scan(&r.Code, &r.SourceLicense, &r.SourceUsage)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT c.placement_status, dc.data_class, c.is_active,
+		NOT EXISTS (SELECT 1 FROM category_translations t WHERE t.category_id = c.id AND t.locale = 'kk'),
+		EXISTS (SELECT 1 FROM category_translations t WHERE t.category_id = c.id AND t.locale = 'kk'
+		        AND t.translation_method = 'machine' AND t.review_status = 'unreviewed'),
+		(SELECT count(*) FROM category_external_mappings m WHERE m.category_id = c.id AND m.status = 'proposed'),
+		(SELECT count(*) FROM category_attributes ca WHERE ca.category_id = c.id AND ca.status = 'proposed')
+		FROM category_closure cc JOIN categories c ON c.id = cc.descendant_id
+		JOIN category_data_classes dc ON dc.category_id = c.id WHERE cc.ancestor_id = $1`, categoryID)
+	if err != nil {
+		return r, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var placement, class string
+		var active, missing, machine bool
+		var links, binds int
+		if err := rows.Scan(&placement, &class, &active, &missing, &machine, &links, &binds); err != nil {
+			return r, err
+		}
+		r.Total++
+		r.ByPlacement[placement]++
+		r.ByClass[class]++
+		if !active {
+			r.Inactive++
+		}
+		if missing {
+			r.MissingKK++
+		}
+		if machine {
+			r.MachineKK++
+		}
+		r.ProposedLinks += links
+		r.ProposedBinds += binds
+	}
+	return r, rows.Err()
+}

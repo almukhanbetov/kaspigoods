@@ -1,8 +1,8 @@
 # KASPIGOODS — словарь данных
 
-> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 16, 2026-12-23 18:37 UTC). Не редактировать вручную.
+> Сгенерировано `scripts/gen_data_dictionary.sh` из комментариев БД (версия схемы 17, 2026-12-23 19:31 UTC). Не редактировать вручную.
 
-Таблиц: 52
+Таблиц: 60
 
 ## `api_clients`
 
@@ -26,6 +26,43 @@
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
+## `attribute_external_mappings`
+
+Сопоставление характеристик источников с характеристиками KASPIGOODS: proposed (сопоставитель) → confirmed/rejected (оператор)
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `external_attribute_id` | `bigint` | NOT NULL |  |  |
+| `attribute_id` | `bigint` | NOT NULL |  |  |
+| `status` | `text` | NOT NULL | 'proposed'::text |  |
+| `match_method` | `text` | NOT NULL |  |  |
+| `confidence` | `numeric(5,4)` |  |  |  |
+| `evidence` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `value_transform` | `jsonb` | NOT NULL | '{}'::jsonb | Преобразование значений: {"from_unit_id": …} для пересчёта единиц |
+| `confirmed_by` | `text` |  |  |  |
+| `confirmed_at` | `timestamp with time zone` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `attribute_group_translations`
+
+Названия групп характеристик по языкам с методом перевода и статусом проверки
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `group_id` | `bigint` | NOT NULL |  |  |
+| `locale` | `character varying(8)` | NOT NULL |  |  |
+| `name` | `text` | NOT NULL |  |  |
+| `translation_method` | `text` | NOT NULL | 'source'::text |  |
+| `translation_provider` | `text` |  |  |  |
+| `translated_from` | `character varying(8)` |  |  |  |
+| `review_status` | `text` | NOT NULL | 'unreviewed'::text |  |
+| `reviewed_by` | `text` |  |  |  |
+| `reviewed_at` | `timestamp with time zone` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
 ## `attribute_groups`
 
 Группы характеристик для отображения карточки
@@ -38,6 +75,28 @@
 | `sort_order` | `integer` | NOT NULL | 0 |  |
 | `data_source_id` | `bigint` | NOT NULL |  |  |
 | `metadata` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `attribute_option_synonyms`
+
+Синонимы значений справочных характеристик («чёрный» = «black» = «қара»)
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `option_id` | `bigint` | NOT NULL |  |  |
+| `locale` | `character varying(8)` | NOT NULL |  |  |
+| `term` | `text` | NOT NULL |  |  |
+| `term_normalized` | `text` |  | catalog_normalize_title(term) |  |
+| `kind` | `text` | NOT NULL | 'synonym'::text |  |
+| `translation_method` | `text` | NOT NULL | 'manual'::text |  |
+| `translation_provider` | `text` |  |  |  |
+| `review_status` | `text` | NOT NULL | 'unreviewed'::text |  |
+| `reviewed_by` | `text` |  |  |  |
+| `reviewed_at` | `timestamp with time zone` |  |  |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `created_by` | `text` |  |  |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
@@ -73,6 +132,28 @@
 | `is_active` | `boolean` | NOT NULL | true |  |
 | `data_source_id` | `bigint` | NOT NULL |  |  |
 | `metadata` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `attribute_synonyms`
+
+Синонимы названий характеристик (в т.ч. термины поставщиков) для сопоставления и поиска
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `attribute_id` | `bigint` | NOT NULL |  |  |
+| `locale` | `character varying(8)` | NOT NULL |  |  |
+| `term` | `text` | NOT NULL |  |  |
+| `term_normalized` | `text` |  | catalog_normalize_title(term) |  |
+| `kind` | `text` | NOT NULL | 'synonym'::text |  |
+| `translation_method` | `text` | NOT NULL | 'manual'::text |  |
+| `translation_provider` | `text` |  |  |  |
+| `review_status` | `text` | NOT NULL | 'unreviewed'::text |  |
+| `reviewed_by` | `text` |  |  |  |
+| `reviewed_at` | `timestamp with time zone` |  |  |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `created_by` | `text` |  |  |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
@@ -113,6 +194,9 @@
 | `metadata` | `jsonb` | NOT NULL | '{}'::jsonb |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `status` | `text` | NOT NULL | 'confirmed'::text | proposed — импортирована/создана автоматически, ждёт оператора; confirmed — подтверждена; deprecated — выведена |
+| `confirmed_by` | `text` |  |  |  |
+| `confirmed_at` | `timestamp with time zone` |  |  |  |
 
 ## `brand_categories`
 
@@ -226,6 +310,9 @@
 | `data_source_id` | `bigint` | NOT NULL |  |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `status` | `text` | NOT NULL | 'confirmed'::text | proposed — привязка из импорта, синхронизируется с источником; confirmed — подтверждена оператором, импортом не меняется |
+| `confirmed_by` | `text` |  |  |  |
+| `confirmed_at` | `timestamp with time zone` |  |  |  |
 
 ## `category_closure`
 
@@ -261,6 +348,28 @@ Closure table: все пары предок-потомок с глубиной; 
 | `is_present_in_source` | `boolean` | NOT NULL | true |  |
 | `first_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `last_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `category_synonyms`
+
+Синонимы, сокращения и поисковые формы названий категорий (ru/kk/en) для поиска и сопоставления
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `category_id` | `bigint` | NOT NULL |  |  |
+| `locale` | `character varying(8)` | NOT NULL |  |  |
+| `term` | `text` | NOT NULL |  |  |
+| `term_normalized` | `text` |  | catalog_normalize_title(term) |  |
+| `kind` | `text` | NOT NULL | 'synonym'::text |  |
+| `translation_method` | `text` | NOT NULL | 'manual'::text |  |
+| `translation_provider` | `text` |  |  |  |
+| `review_status` | `text` | NOT NULL | 'unreviewed'::text |  |
+| `reviewed_by` | `text` |  |  |  |
+| `reviewed_at` | `timestamp with time zone` |  |  |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `created_by` | `text` |  |  |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 
@@ -334,6 +443,8 @@ Closure table: все пары предок-потомок с глубиной; 
 | `is_active` | `boolean` | NOT NULL | true |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `license_status` | `text` | NOT NULL | 'not_stated'::text | Условия использования: verified — проверены; not_required — собственные/стандартные данные; not_stated — не указаны источником; restricted — ограничены |
+| `usage_scope` | `text` | NOT NULL | 'development'::text | production — данные могут считаться утверждёнными после проверки оператором; development — только разработка и сопоставление; demo — демонстрация |
 
 ## `delivery_methods`
 
@@ -345,6 +456,74 @@ Closure table: все пары предок-потомок с глубиной; 
 | `code` | `text` | NOT NULL |  |  |
 | `names` | `jsonb` | NOT NULL |  |  |
 | `is_active` | `boolean` | NOT NULL | true |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `external_attribute_bindings`
+
+Где действует характеристика источника: категория внешнего классификатора (того же или другого источника), обязательность, фильтр
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `external_attribute_id` | `bigint` | NOT NULL |  |  |
+| `category_source_id` | `bigint` | NOT NULL |  |  |
+| `external_category_code` | `text` | NOT NULL |  |  |
+| `is_required` | `boolean` | NOT NULL | false |  |
+| `is_filterable` | `boolean` |  |  |  |
+| `is_variant` | `boolean` | NOT NULL | false |  |
+| `is_excluded` | `boolean` | NOT NULL | false |  |
+| `sort_order` | `integer` | NOT NULL | 0 |  |
+| `is_present_in_source` | `boolean` | NOT NULL | true |  |
+| `last_import_job_id` | `bigint` |  |  |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `external_attribute_values`
+
+Значения справочных характеристик источника и их сопоставление с attribute_options
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `external_attribute_id` | `bigint` | NOT NULL |  |  |
+| `external_code` | `text` | NOT NULL |  |  |
+| `names` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `sort_order` | `integer` | NOT NULL | 0 |  |
+| `option_id` | `bigint` |  |  |  |
+| `mapping_status` | `text` | NOT NULL | 'unmapped'::text |  |
+| `match_method` | `text` |  |  |  |
+| `confidence` | `numeric(5,4)` |  |  |  |
+| `is_present_in_source` | `boolean` | NOT NULL | true |  |
+| `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
+
+## `external_attributes`
+
+Характеристики внешних источников как есть (Kaspi, поставщики, маркетплейсы, файлы): одна строка на код характеристики источника
+
+| Колонка | Тип | Null | Default | Описание |
+|---|---|---|---|---|
+| `id` | `bigint` | NOT NULL | identity |  |
+| `data_source_id` | `bigint` | NOT NULL |  |  |
+| `external_code` | `text` | NOT NULL |  |  |
+| `names` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `descriptions` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `group_code` | `text` |  |  |  |
+| `group_names` | `jsonb` | NOT NULL | '{}'::jsonb |  |
+| `data_type_raw` | `text` | NOT NULL |  |  |
+| `data_type` | `text` | NOT NULL |  | Тип, приведённый к типам KASPIGOODS (Kaspi: number→decimal, enum+multiValued→multi_enum) |
+| `is_multiple` | `boolean` | NOT NULL | false |  |
+| `unit_raw` | `text` |  |  |  |
+| `unit_id` | `bigint` |  |  |  |
+| `sort_order` | `integer` | NOT NULL | 0 |  |
+| `extra` | `jsonb` | NOT NULL | '{}'::jsonb | Прочие поля источника; derived_* — значения, вычисленные из кода, а не полученные от источника |
+| `payload_sha256` | `bytea` |  |  |  |
+| `raw_import_record_id` | `bigint` |  |  |  |
+| `last_import_job_id` | `bigint` |  |  |  |
+| `is_present_in_source` | `boolean` | NOT NULL | true |  |
+| `first_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
+| `last_seen_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `created_at` | `timestamp with time zone` | NOT NULL | now() |  |
 | `updated_at` | `timestamp with time zone` | NOT NULL | now() |  |
 

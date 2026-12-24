@@ -11,10 +11,12 @@ IMPORTER := $(GO) run ./cmd/importer
 .PHONY: help up down db-shell logs build test test-unit test-integration vet fmt \
         migrate-up migrate-down migrate-redo migrate-reset migrate-status migrate-cycle \
         seed seed-reference seed-demo check stats dict reset-db api docker-build \
-        fetch-google classifier-google kaspi-categories kaspi-attributes classifier-stats
+        fetch-google classifier-google kaspi-categories kaspi-attributes classifier-stats \
+        core-attributes core-synonyms kaspi-load-attributes demo-supplier mt-dry-run \
+        ui-install ui-dev ui-build ui-start ui-test ui-e2e ui-token
 
 help: ## список целей
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
 
 up: ## запустить PostgreSQL 17
 	docker compose up -d postgres
@@ -80,6 +82,26 @@ kaspi-attributes: ## характеристики и значения Kaspi в r
 classifier-stats: ## покрытие классификатора: классы данных, переводы, очередь сопоставлений
 	$(IMPORTER) categories stats
 
+core-attributes: ## базовый редакционный набор характеристик KASPIGOODS (НЕ Kaspi) + kk-черновики (machine, unreviewed)
+	$(IMPORTER) attributes import --source kaspigoods_core --match --adopt data/catalog/core_attributes.json
+	$(IMPORTER) translations import --entity attribute --locale kk --method machine --provider kaspigoods-editorial-draft data/catalog/core_translations_kk_attributes.csv
+	$(IMPORTER) translations import --entity group --locale kk --method machine --provider kaspigoods-editorial-draft data/catalog/core_translations_kk_groups.csv
+	$(IMPORTER) translations import --entity option --locale kk --method machine --provider kaspigoods-editorial-draft data/catalog/core_translations_kk_options.csv
+
+core-synonyms: ## редакционный справочник синонимов категорий ru/kk/en (unreviewed)
+	$(IMPORTER) synonyms import --source kaspigoods_core data/catalog/category_synonyms.csv
+
+kaspi-load-attributes: ## сохранённые ответы Kaspi → внешние характеристики, сопоставление (без запросов к Kaspi)
+	$(IMPORTER) kaspi load-attributes --match
+
+demo-supplier: ## ДЕМО: характеристики вымышленного поставщика для показа сопоставления
+	$(IMPORTER) attributes import --source demo_supplier --create-source --source-name "DEMO — поставщик (вымышленный)" --demo --match data/catalog/demo/supplier_attributes.json
+	$(IMPORTER) synonyms import --source demo_supplier data/catalog/demo/attribute_synonyms.csv
+	$(IMPORTER) attributes match --source demo_supplier
+
+mt-dry-run: ## сколько переводов на казахский не хватает (без обращения к провайдеру)
+	$(IMPORTER) translations machine --dry-run --to kk
+
 dict: ## сгенерировать docs/DATA_DICTIONARY.md из БД
 	./scripts/gen_data_dictionary.sh > docs/DATA_DICTIONARY.md
 
@@ -102,3 +124,28 @@ api: ## запустить API локально
 
 docker-build:
 	docker compose build
+
+# --- STAGE 04C: интерфейс управления каталогом (frontend/) ---
+UI_PORT ?= 3001
+UI_BACKEND_URL ?= http://127.0.0.1:18088
+
+ui-install: ## установить зависимости frontend
+	cd frontend && npm ci
+
+ui-dev: ## frontend в режиме разработки (http://127.0.0.1:$(UI_PORT))
+	cd frontend && BACKEND_URL=$(UI_BACKEND_URL) npx next dev -H 127.0.0.1 -p $(UI_PORT)
+
+ui-build: ## сборка frontend (typecheck + next build)
+	cd frontend && npm run typecheck && npx next build
+
+ui-start: ## запуск собранного frontend
+	cd frontend && BACKEND_URL=$(UI_BACKEND_URL) node node_modules/next/dist/bin/next start -H 127.0.0.1 -p $(UI_PORT)
+
+ui-test: ## unit-тесты frontend
+	cd frontend && npm test
+
+ui-e2e: ## браузерные e2e-тесты (нужны запущенные API и UI; KG_UI_TOKEN — токен admin)
+	cd frontend && KG_UI_URL=http://127.0.0.1:$(UI_PORT) npm run test:e2e
+
+ui-token: ## выпустить токен администратора для интерфейса (показывается один раз)
+	$(IMPORTER) clients create --name ui-admin-$$(date +%s) --role admin --expires 2160h

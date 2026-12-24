@@ -1,0 +1,23 @@
+entity,ref,locale,term,kind,translation_method,translation_provider
+category,google_product_taxonomy:267,ru,Смартфоны,synonym,manual,
+category,google_product_taxonomy:267,ru,Сотовые телефоны,synonym,manual,
+category,google_product_taxonomy:267,en,Smartphones,synonym,manual,
+category,google_product_taxonomy:267,kk,Смартфондар,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:267,kk,Ұялы телефондар,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:328,ru,Лэптопы,synonym,manual,
+category,google_product_taxonomy:328,en,Notebooks,synonym,manual,
+category,google_product_taxonomy:328,kk,Ноутбуктер,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:278,ru,ПК,abbreviation,manual,
+category,google_product_taxonomy:278,en,PC,abbreviation,manual,
+category,google_product_taxonomy:278,kk,Компьютерлер,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:305,ru,Мониторы,synonym,manual,
+category,google_product_taxonomy:305,kk,Мониторлар,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:303,ru,Клавиатуры,synonym,manual,
+category,google_product_taxonomy:100,ru,Ранцы,synonym,manual,
+category,google_product_taxonomy:100,kk,Рюкзактар,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:1604,kk,Киім,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:1239,ru,Игрушки,synonym,manual,
+category,google_product_taxonomy:1239,kk,Ойыншықтар,synonym,machine,kaspigoods-editorial-draft
+category,google_product_taxonomy:4171,ru,Постельное белье,misspelling,manual,
+category,google_product_taxonomy:500,ru,Весы напольные,search_term,manual,
+category,google_product_taxonomy:500,kk,Еденге қоятын таразы,synonym,machine,kaspigoods-editorial-draft

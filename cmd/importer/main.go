@@ -40,7 +40,10 @@ const usage = `usage:
   importer categories ...              classifier import, matching, adoption, review (see: importer categories)
   importer kaspi categories|attributes Kaspi classifier API (GET only; fixtures without KASPI_API_TOKEN)
   importer clients create|list|revoke  admin API tokens
-  importer translations export|import  kk/en translation exchange (CSV)`
+  importer translations export|import  kk/en translation exchange (CSV)
+  importer translations machine|queue|review  machine translation (kk drafts) and operator review
+  importer attributes ...              attribute classifier: import, matching, adoption, bindings, review
+  importer synonyms import|export|add|list|review  synonyms of categories, attributes, values (ru/kk/en)`
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -104,7 +107,16 @@ func run(args []string) error {
 	case "clients":
 		return clientsCmd(ctx, pool, args[1:])
 	case "translations":
+		if len(args) > 1 {
+			if handled, err := translationsExtra(ctx, pool, cfg.Translate, args[1:]); handled {
+				return err
+			}
+		}
 		return translationsCmd(ctx, pool, args[1:])
+	case "attributes":
+		return attributesCmd(ctx, pool, args[1:])
+	case "synonyms":
+		return synonymsCmd(ctx, pool, args[1:])
 	default:
 		fmt.Println(usage)
 		return fmt.Errorf("unknown command %q", args[0])
@@ -225,6 +237,25 @@ func check(ctx context.Context, pool *pgxpool.Pool) error {
 		  WHERE m.status = 'confirmed' AND m.mapping_type = 'exact' AND NOT EXISTS (SELECT 1 FROM external_identifiers x
 		    WHERE x.data_source_id = m.data_source_id AND x.entity_type = 'category' AND x.external_id = m.external_code
 		      AND x.entity_id = m.category_id)`},
+		// STAGE 04: attribute classifier
+		{"confirmed attribute mappings without external identifier", `SELECT count(*) FROM attribute_external_mappings m
+		  JOIN external_attributes e ON e.id = m.external_attribute_id
+		  WHERE m.status = 'confirmed' AND NOT EXISTS (SELECT 1 FROM external_identifiers x WHERE x.data_source_id = e.data_source_id
+		    AND x.entity_type = 'attribute' AND x.external_id = e.external_code AND x.entity_id = m.attribute_id)`},
+		{"value mappings to options of another attribute", `SELECT count(*) FROM external_attribute_values v
+		  JOIN attribute_options o ON o.id = v.option_id
+		  JOIN attribute_external_mappings m ON m.external_attribute_id = v.external_attribute_id AND m.status = 'confirmed'
+		  WHERE o.attribute_id <> m.attribute_id`},
+		{"non-demo attributes bound to demo categories", `SELECT count(*) FROM category_attributes ca
+		  JOIN categories c ON c.id = ca.category_id JOIN data_sources cs ON cs.id = c.data_source_id
+		  JOIN attributes a ON a.id = ca.attribute_id JOIN data_sources s ON s.id = a.data_source_id
+		  WHERE cs.is_demo AND NOT s.is_demo AND ca.data_source_id <> cs.id`},
+		{"bindings of deprecated attributes", `SELECT count(*) FROM category_attributes ca JOIN attributes a ON a.id = ca.attribute_id
+		  WHERE a.status = 'deprecated' AND ca.status = 'proposed'`},
+		{"machine translations without provider (attributes, options, groups)", `SELECT
+		    (SELECT count(*) FROM attribute_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)
+		  + (SELECT count(*) FROM attribute_option_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)
+		  + (SELECT count(*) FROM attribute_group_translations WHERE translation_method = 'machine' AND translation_provider IS NULL)`},
 	}
 	failed := 0
 	for _, c := range checks {
@@ -237,7 +268,7 @@ func check(ctx context.Context, pool *pgxpool.Pool) error {
 			status = "FAIL"
 			failed++
 		}
-		fmt.Printf("%-4s %-50s %d\n", status, c.name, n)
+		fmt.Printf("%-4s %-66s %d\n", status, c.name, n)
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d check(s) failed", failed)
@@ -253,6 +284,9 @@ func stats(ctx context.Context, pool *pgxpool.Pool) error {
 	    ('attributes',         (SELECT count(*) FROM attributes WHERE data_source_id = s.id)),
 	    ('attribute_options',  (SELECT count(*) FROM attribute_options WHERE data_source_id = s.id)),
 	    ('category_attributes',(SELECT count(*) FROM category_attributes WHERE data_source_id = s.id)),
+	    ('external_attributes',(SELECT count(*) FROM external_attributes WHERE data_source_id = s.id)),
+	    ('category_synonyms',  (SELECT count(*) FROM category_synonyms WHERE data_source_id = s.id)),
+	    ('attribute_synonyms', (SELECT count(*) FROM attribute_synonyms WHERE data_source_id = s.id)),
 	    ('brands',             (SELECT count(*) FROM brands WHERE data_source_id = s.id)),
 	    ('products',           (SELECT count(*) FROM products WHERE data_source_id = s.id)),
 	    ('product_attr_values',(SELECT count(*) FROM product_attribute_values WHERE data_source_id = s.id)),

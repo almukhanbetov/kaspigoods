@@ -36,7 +36,7 @@ func classes(c *gin.Context) ([]string, bool) {
 			ok = ok || k == x
 		}
 		if !ok {
-			badRequest(c, "class must be a comma list of real, unconfirmed, demo, system")
+			badRequest(c, "class must be a comma list of "+strings.Join(classifier.DataClasses, ", "))
 			return nil, false
 		}
 		out = append(out, x)
@@ -70,13 +70,19 @@ func writeErr(c *gin.Context, log *slog.Logger, err error) {
 	switch {
 	case errors.Is(err, classifier.ErrNotFound), errors.Is(err, classifier.ErrSourceNotFound):
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "not_found", "message": err.Error()})
+	case errors.Is(err, classifier.ErrInvalidFilter):
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "invalid_filter", "message": err.Error()})
 	case errors.Is(err, classifier.ErrInvalidState), errors.Is(err, classifier.ErrAlreadyMapped),
-		errors.Is(err, classifier.ErrImportRunning):
+		errors.Is(err, classifier.ErrImportRunning), errors.Is(err, classifier.ErrAttributeMapped),
+		errors.Is(err, classifier.ErrDuplicateSynonym):
 		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": "conflict", "message": err.Error()})
 	case errors.As(err, &pgErr) && (pgErr.Code == "23514" || pgErr.Code == "23505" || pgErr.Code == "23503"):
 		// catalog_raise() puts the rule code into CONSTRAINT (e.g. categories_no_cycle)
-		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{"error": "constraint_violation",
-			"code": pgErr.ConstraintName, "message": pgErr.Message})
+		out := gin.H{"error": "constraint_violation", "code": pgErr.ConstraintName, "message": pgErr.Message}
+		if pgErr.Detail != "" {
+			out["detail"] = pgErr.Detail
+		}
+		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, out)
 	case errors.Is(err, context.DeadlineExceeded):
 		c.AbortWithStatusJSON(http.StatusGatewayTimeout, gin.H{"error": "timeout"})
 	default:
@@ -209,57 +215,6 @@ func (h Catalog) Children(c *gin.Context) {
 		items = []*classifier.CategoryNode{}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
-}
-
-// Attributes returns the effective (inherited) attributes of a category.
-func (h Catalog) Attributes(c *gin.Context) {
-	id, ok := h.resolve(c)
-	if !ok {
-		return
-	}
-	loc := classifier.NormLocale(c.Query("lang"))
-	rows, err := h.Pool.Query(c, `
-	SELECT a.code, a.data_type, coalesce(u.code, ''),
-	       coalesce((SELECT t.name FROM attribute_translations t WHERE t.attribute_id = a.id
-	                 ORDER BY array_position(ARRAY[$2::text, 'ru', 'en', 'kk'], t.locale::text) LIMIT 1), a.code),
-	       e.defined_in_category_id, e.inherited_depth, e.is_required, e.is_filterable, e.is_variant, e.is_multiple,
-	       e.validation_rules, s.code, s.is_demo
-	FROM category_effective_attributes e
-	JOIN attributes a ON a.id = e.attribute_id
-	JOIN data_sources s ON s.id = a.data_source_id
-	LEFT JOIN units u ON u.id = a.unit_id
-	WHERE e.category_id = $1 ORDER BY e.display_order, a.code`, id, loc)
-	if err != nil {
-		writeErr(c, h.Log, err)
-		return
-	}
-	defer rows.Close()
-	type attr struct {
-		Code        string          `json:"code"`
-		DataType    string          `json:"data_type"`
-		Unit        string          `json:"unit,omitempty"`
-		Name        string          `json:"name"`
-		DefinedIn   int64           `json:"defined_in_category_id"`
-		Depth       int             `json:"inherited_depth"`
-		Required    bool            `json:"is_required"`
-		Filterable  bool            `json:"is_filterable"`
-		Variant     bool            `json:"is_variant"`
-		Multiple    bool            `json:"is_multiple"`
-		Rules       json.RawMessage `json:"validation_rules"`
-		Source      string          `json:"source"`
-		SourceIsDem bool            `json:"source_is_demo"`
-	}
-	out := []attr{}
-	for rows.Next() {
-		var a attr
-		if err := rows.Scan(&a.Code, &a.DataType, &a.Unit, &a.Name, &a.DefinedIn, &a.Depth, &a.Required, &a.Filterable,
-			&a.Variant, &a.Multiple, &a.Rules, &a.Source, &a.SourceIsDem); err != nil {
-			writeErr(c, h.Log, err)
-			return
-		}
-		out = append(out, a)
-	}
-	c.JSON(http.StatusOK, gin.H{"category_id": id, "items": out})
 }
 
 // Stats returns the classifier coverage report.

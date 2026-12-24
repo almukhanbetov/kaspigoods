@@ -1,0 +1,4 @@
+entity,ref,locale,term,kind,translation_method,translation_provider
+attribute,demo.color,ru,Цвет корпуса,supplier_term,manual,
+attribute,demo.ram_size,ru,Объем оперативной памяти,supplier_term,manual,
+option,demo.color|blue,ru,Темно-синий,supplier_term,manual,

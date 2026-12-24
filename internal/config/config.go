@@ -45,6 +45,22 @@ type Import struct {
 	BatchSize int `env:"IMPORT_BATCH_SIZE" envDefault:"1000"`
 }
 
+// Translate configures machine translation (kk/en drafts for operator review). The key lives only in the environment.
+type Translate struct {
+	Provider string `env:"TRANSLATE_PROVIDER"` // google_v2 | none (default: none)
+	APIKey   string `env:"GOOGLE_TRANSLATE_API_KEY"`
+	BaseURL  string `env:"GOOGLE_TRANSLATE_BASE_URL"`
+}
+
+// String masks the API key.
+func (t Translate) String() string {
+	k := "<empty>"
+	if t.APIKey != "" {
+		k = "***"
+	}
+	return fmt.Sprintf("Translate{Provider:%s APIKey:%s}", t.Provider, k)
+}
+
 // Config is the full application configuration.
 type Config struct {
 	Env                 string `env:"APP_ENV" envDefault:"development"`
@@ -54,6 +70,7 @@ type Config struct {
 	HTTP                HTTP
 	Kaspi               Kaspi
 	Import              Import
+	Translate           Translate
 }
 
 // Load parses the environment and validates values.

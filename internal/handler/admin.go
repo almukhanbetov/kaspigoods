@@ -13,6 +13,7 @@ import (
 	"kaspigoods/internal/apiauth"
 	"kaspigoods/internal/classifier"
 	"kaspigoods/internal/domain"
+	"kaspigoods/internal/translate"
 )
 
 const principalKey = "kaspigoods.principal"
@@ -66,6 +67,7 @@ type Admin struct {
 	Store          *classifier.Store
 	Log            *slog.Logger
 	MaxUploadBytes int64
+	Translator     translate.Provider // nil when no machine translation provider is configured
 }
 
 func pathID(c *gin.Context) (int64, bool) {

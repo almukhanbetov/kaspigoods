@@ -1,0 +1,13 @@
+{
+  "_comment": "DEMO data. A fictional supplier's attribute list for demonstrating attribute mapping (names, synonyms, units, value lists). Not a real supplier, not Kaspi data.",
+  "attributes": [
+    {"code": "S-COLOR", "type": "select", "names": {"ru": "Цвет корпуса"},
+     "values": [{"code": "BLK", "names": {"ru": "Черный"}}, {"code": "WHT", "names": {"ru": "белый"}}, {"code": "NAVY", "names": {"ru": "Темно-синий"}}]},
+    {"code": "S-WEIGHT-G", "type": "number", "unit": "грамм", "names": {"ru": "Вес"}},
+    {"code": "S-RAM", "type": "integer", "unit": "ГБ", "names": {"ru": "Объем оперативной памяти"}},
+    {"code": "S-DIAG", "type": "number", "unit": "дюйм", "names": {"ru": "Диагональ экрана"}},
+    {"code": "S-NFC", "type": "boolean", "names": {"ru": "NFC"}},
+    {"code": "S-WARRANTY", "type": "integer", "unit": "мес", "names": {"ru": "Гарантия"}},
+    {"code": "S-ORIGIN", "type": "string", "names": {"ru": "Страна происхождения"}}
+  ]
+}

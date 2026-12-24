@@ -15,6 +15,7 @@ import (
 	"kaspigoods/internal/config"
 	"kaspigoods/internal/db"
 	"kaspigoods/internal/handler"
+	"kaspigoods/internal/translate"
 )
 
 var version = "dev"
@@ -44,12 +45,17 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	tr, terr := translate.FromEnv(cfg.Translate.Provider, cfg.Translate.APIKey, cfg.Translate.BaseURL)
+	if terr != nil {
+		log.Info("machine translation disabled", "reason", terr.Error())
+	}
 	srv := &http.Server{
 		Addr: cfg.HTTP.Addr,
 		Handler: handler.NewRouter(pool, version, log, handler.Options{
 			BootstrapToken: cfg.AdminBootstrapToken,
 			PublicRead:     cfg.HTTP.PublicRead,
 			MaxUploadBytes: cfg.HTTP.MaxUploadMB << 20,
+			Translator:     tr,
 		}),
 		ReadTimeout:  cfg.HTTP.ReadTimeout,
 		WriteTimeout: cfg.HTTP.WriteTimeout,

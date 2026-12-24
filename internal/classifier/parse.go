@@ -282,6 +282,15 @@ func fromPaths(rows []pathRow, defLocale string) []Node {
 }
 
 func parseCSV(r io.Reader, opt ParseOptions) ([]Node, Issues, error) {
+	all, err := readCSVRows(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tableToNodes(all[0], all[1:], 2, opt)
+}
+
+// readCSVRows reads a CSV/TSV file (delimiter detected from the header line: comma, semicolon or tab; BOM removed).
+func readCSVRows(r io.Reader) ([][]string, error) {
 	br := bufio.NewReader(r)
 	head, _ := br.Peek(4096)
 	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
@@ -305,32 +314,40 @@ func parseCSV(r io.Reader, opt ParseOptions) ([]Node, Issues, error) {
 	cr.LazyQuotes = true
 	all, err := cr.ReadAll()
 	if err != nil {
-		return nil, nil, fmt.Errorf("csv: %w", err)
+		return nil, fmt.Errorf("csv: %w", err)
 	}
 	if len(all) == 0 {
-		return nil, nil, errors.New("csv: empty file")
+		return nil, errors.New("csv: empty file")
 	}
-	return tableToNodes(all[0], all[1:], 2, opt)
+	return all, nil
 }
 
 func parseXLSX(r io.Reader, opt ParseOptions) ([]Node, Issues, error) {
+	rows, err := readXLSXRows(r, opt.Sheet)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tableToNodes(rows[0], rows[1:], 2, opt)
+}
+
+// readXLSXRows reads one sheet (default: the first) of an XLSX workbook.
+func readXLSXRows(r io.Reader, sheet string) ([][]string, error) {
 	f, err := excelize.OpenReader(r)
 	if err != nil {
-		return nil, nil, fmt.Errorf("xlsx: %w", err)
+		return nil, fmt.Errorf("xlsx: %w", err)
 	}
 	defer f.Close()
-	sheet := opt.Sheet
 	if sheet == "" {
 		sheet = f.GetSheetName(0)
 	}
 	rows, err := f.GetRows(sheet)
 	if err != nil {
-		return nil, nil, fmt.Errorf("xlsx sheet %q: %w", sheet, err)
+		return nil, fmt.Errorf("xlsx sheet %q: %w", sheet, err)
 	}
 	if len(rows) == 0 {
-		return nil, nil, fmt.Errorf("xlsx sheet %q is empty", sheet)
+		return nil, fmt.Errorf("xlsx sheet %q is empty", sheet)
 	}
-	return tableToNodes(rows[0], rows[1:], 2, opt)
+	return rows, nil
 }
 
 // ---------- JSON ----------

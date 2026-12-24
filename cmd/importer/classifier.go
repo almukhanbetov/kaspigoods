@@ -32,14 +32,18 @@ const categoriesUsage = `usage:
   importer categories mappings [--status proposed] [--source CODE] [--min-confidence 0] [--limit 50]
   importer categories confirm MAPPING_ID [--type exact|broader|narrower|related]
   importer categories reject  MAPPING_ID [--reason TEXT]
-  importer categories confirm-placement CATEGORY_ID [--subtree]
+  importer categories confirm-placement CATEGORY_ID [--subtree]   confirm one category or a whole branch
+  importer categories revoke-placement  CATEGORY_ID [--subtree]
+  importer categories set-active CATEGORY_ID true|false [--subtree]
+  importer categories review CATEGORY_ID                          review state of a branch
   importer categories tree [--lang ru] [--root REF] [--depth 2] [--class real,unconfirmed]
   importer categories stats
   importer categories job JOB_ID`
 
 const kaspiUsage = `usage (GET requests only; token from KASPI_API_TOKEN, fixtures without it):
   importer kaspi categories [--dry-run] [--match] [--adopt]
-  importer kaspi attributes [--codes C1,C2] [--values] [--restart] [--limit N]`
+  importer kaspi attributes [--codes C1,C2] [--values] [--restart] [--limit N]
+  importer kaspi load-attributes [--match] [--adopt] [--full]   staged responses → external attributes (no request)`
 
 const clientsUsage = `usage:
   importer clients create --name NAME --role admin|importer|reviewer|reader [--perm p1,p2] [--expires 720h]
@@ -48,7 +52,11 @@ const clientsUsage = `usage:
 
 const translationsUsage = `usage:
   importer translations export --locale kk [--source CODE] [--all] > file.csv
-  importer translations import --locale kk --method manual|machine [--provider NAME] [--from ru] FILE.csv`
+  importer translations import --locale kk --method manual|machine [--provider NAME] [--from ru] [--entity category|attribute|option|group] FILE.csv
+  importer translations machine [--entities category,attribute,option,group] [--from ru] [--to kk] [--root ID] [--dry-run]
+      provider: TRANSLATE_PROVIDER=google_v2 + GOOGLE_TRANSLATE_API_KEY (env only); results are machine/unreviewed
+  importer translations queue  [--entity category] [--locale kk] [--method machine] [--review unreviewed]
+  importer translations review ENTITY ID LOCALE approve|reject|edit [--name TEXT]`
 
 func printJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
@@ -213,6 +221,50 @@ func categoriesCmd(ctx context.Context, pool *pgxpool.Pool, args []string) error
 		}
 		fmt.Printf("confirmed: %d\n", n)
 		return nil
+	case "revoke-placement", "set-active", "review":
+		if len(args) < 2 {
+			return errors.New("CATEGORY_ID required")
+		}
+		id, err := strconv.ParseInt(args[1], 10, 64)
+		if err != nil {
+			return err
+		}
+		rest := args[2:]
+		active := true
+		if args[0] == "set-active" {
+			if len(rest) == 0 {
+				return errors.New("true|false required")
+			}
+			if active, err = strconv.ParseBool(rest[0]); err != nil {
+				return err
+			}
+			rest = rest[1:]
+		}
+		sub := fs.Bool("subtree", false, "the whole subtree")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		switch args[0] {
+		case "revoke-placement":
+			n, err := st.RevokePlacement(ctx, id, *sub, cliActor())
+			if err != nil {
+				return err
+			}
+			fmt.Printf("placement revoked: %d\n", n)
+		case "set-active":
+			n, err := st.SetCategoryActive(ctx, id, *sub, active, cliActor())
+			if err != nil {
+				return err
+			}
+			fmt.Printf("changed: %d\n", n)
+		default:
+			r, err := st.ReviewSummary(ctx, id)
+			if err != nil {
+				return err
+			}
+			return printJSON(r)
+		}
+		return nil
 	case "tree":
 		lang := fs.String("lang", "ru", "ru|kk|en")
 		root := fs.String("root", "", "subtree root (id, code or slug)")
@@ -327,6 +379,18 @@ func kaspiCmd(ctx context.Context, pool *pgxpool.Pool, cfg config.Kaspi, args []
 			return err
 		}
 		res, err := st.ImportKaspiCategories(ctx, src, classifier.ImportOptions{Actor: cliActor().ID, DryRun: *dry, Match: *match, Adopt: *adopt})
+		printIssues(res.Issues, 20)
+		_ = printJSON(res)
+		return err
+	case "load-attributes":
+		match := fs.Bool("match", true, "match with existing attributes")
+		adopt := fs.Bool("adopt", false, "create attributes (proposed) for unmatched Kaspi attributes")
+		full := fs.Bool("full", false, "staged responses are the complete list")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := st.LoadKaspiAttributes(ctx, classifier.KaspiSourceCode(src), classifier.AttrImportOptions{Actor: cliActor().ID,
+			Match: *match, Adopt: *adopt, Full: *full})
 		printIssues(res.Issues, 20)
 		_ = printJSON(res)
 		return err
@@ -454,6 +518,7 @@ func translationsCmd(ctx context.Context, pool *pgxpool.Pool, args []string) err
 	case "import":
 		method := fs.String("method", "manual", "manual|machine")
 		provider := fs.String("provider", "", "translation provider (required for machine)")
+		entity := fs.String("entity", "category", "category|attribute|option|group (non-category CSV: ref,name_<locale>)")
 		from := fs.String("from", "ru", "source locale of the translation")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -468,7 +533,7 @@ func translationsCmd(ctx context.Context, pool *pgxpool.Pool, args []string) err
 		}
 		defer f.Close()
 		r = f
-		res, err := st.ImportTranslations(ctx, r, classifier.TranslationImport{Locale: *locale, Method: *method,
+		res, err := st.ImportEntityTranslations(ctx, r, *entity, classifier.TranslationImport{Locale: *locale, Method: *method,
 			Provider: *provider, From: *from, Actor: cliActor()})
 		if err != nil {
 			return err

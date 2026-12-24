@@ -1,0 +1,31 @@
+{
+  "name": "kaspigoods-catalog-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KASPIGOODS — интерфейс управления каталогом (категории, характеристики, товары, импорт)",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3001",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3001",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "test:e2e": "node --test tests/e2e/*.e2e.mjs"
+  },
+  "dependencies": {
+    "axios": "1.23.0",
+    "lucide-react": "1.96.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "^1.66.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5"
+  }
+}

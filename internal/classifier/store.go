@@ -55,8 +55,15 @@ func (s *Store) EnsureFileSource(ctx context.Context, code, name string, demo bo
 	if name == "" {
 		name = code
 	}
-	_, err := s.Pool.Exec(ctx, `INSERT INTO data_sources (code, name, kind, is_demo, is_authorized, license_notes, config)
-		VALUES ($1, $2, $3, $4, true, nullif($5, ''), '{"hierarchy": true}') ON CONFLICT (code) DO NOTHING`, code, name, kind, demo, notes)
+	// file sources start as development data with unknown terms (license_status not_stated) until an operator
+	// records verified terms; demo sources are demo-only.
+	scope, license := "development", "not_stated"
+	if demo {
+		scope, license = "demo", "not_required"
+	}
+	_, err := s.Pool.Exec(ctx, `INSERT INTO data_sources (code, name, kind, is_demo, is_authorized, license_notes, config, usage_scope, license_status)
+		VALUES ($1, $2, $3, $4, true, nullif($5, ''), '{"hierarchy": true}', $6, $7) ON CONFLICT (code) DO NOTHING`,
+		code, name, kind, demo, notes, scope, license)
 	if err != nil {
 		return SourceInfo{}, err
 	}
@@ -392,9 +399,13 @@ func recomputeExternalTree(ctx context.Context, tx pgx.Tx, srcID int64) error {
 }
 
 func matchTx(ctx context.Context, tx pgx.Tx, srcID int64, minSim float64, includeDemo bool) (int, error) {
-	var n int
-	err := tx.QueryRow(ctx, `SELECT catalog_match_external_categories($1, $2::real, 3, $3)`, srcID, minSim, includeDemo).Scan(&n)
-	return n, err
+	var n, syn int
+	if err := tx.QueryRow(ctx, `SELECT catalog_match_external_categories($1, $2::real, 3, $3)`, srcID, minSim, includeDemo).Scan(&n); err != nil {
+		return 0, err
+	}
+	// the synonyms dictionary adds proposals that names alone do not find («Мобильные телефоны» ↔ «Смартфоны»)
+	err := tx.QueryRow(ctx, `SELECT catalog_match_category_synonyms($1, $2)`, srcID, includeDemo).Scan(&syn)
+	return n + syn, err
 }
 
 // Match runs automatic matching for a source in its own transaction.
@@ -416,18 +427,23 @@ func (s *Store) Match(ctx context.Context, source string, minSim float64, includ
 }
 
 func (s *Store) finishJob(ctx context.Context, res ImportResult, runErr error) error {
+	return s.finishJobRecord(ctx, res.JobID, res.Status, res, res.Issues, runErr, "category_tree", "category")
+}
+
+// finishJobRecord stores the final status, statistics and issues (import_errors) of a job.
+func (s *Store) finishJobRecord(ctx context.Context, jobID int64, status string, result any, issues Issues, runErr error, stage, entity string) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		stats, _ := json.Marshal(res)
+		stats, _ := json.Marshal(result)
 		var msg *string
 		if runErr != nil {
 			m := runErr.Error()
 			msg = &m
 		}
 		if _, err := tx.Exec(ctx, `UPDATE import_jobs SET status = $2, stats = $3, error_message = $4, finished_at = now(),
-			heartbeat_at = now() WHERE id = $1`, res.JobID, res.Status, stats, msg); err != nil {
+			heartbeat_at = now() WHERE id = $1`, jobID, status, stats, msg); err != nil {
 			return err
 		}
-		if len(res.Issues) == 0 {
+		if len(issues) == 0 {
 			return nil
 		}
 		type row struct {
@@ -437,16 +453,16 @@ func (s *Store) finishJob(ctx context.Context, res ImportResult, runErr error) e
 			Ext      string `json:"ext"`
 			Line     int    `json:"line"`
 		}
-		rows := make([]row, 0, len(res.Issues))
-		for _, i := range res.Issues {
+		rows := make([]row, 0, len(issues))
+		for _, i := range issues {
 			rows = append(rows, row{string(i.Severity), i.Code, i.Message, i.ExternalCode, i.Line})
 		}
 		sort.SliceStable(rows, func(a, b int) bool { return rows[a].Line < rows[b].Line })
 		b, _ := json.Marshal(rows)
 		_, err := tx.Exec(ctx, `INSERT INTO import_errors (import_job_id, stage, severity, error_code, message, entity_type, external_key, details)
-			SELECT $1, 'category_tree', r.severity, r.code, r.message, 'category', nullif(r.ext, ''),
+			SELECT $1, $3, r.severity, r.code, r.message, $4, nullif(r.ext, ''),
 			       CASE WHEN r.line > 0 THEN jsonb_build_object('line', r.line) ELSE '{}'::jsonb END
-			FROM jsonb_to_recordset($2::jsonb) AS r(severity text, code text, message text, ext text, line int)`, res.JobID, b)
+			FROM jsonb_to_recordset($2::jsonb) AS r(severity text, code text, message text, ext text, line int)`, jobID, b, stage, entity)
 		return err
 	})
 }

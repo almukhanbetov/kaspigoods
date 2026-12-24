@@ -9,8 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"kaspigoods/internal/apiauth"
+	"kaspigoods/internal/catalog"
 	"kaspigoods/internal/classifier"
 	"kaspigoods/internal/domain"
+	"kaspigoods/internal/translate"
 )
 
 // Options configures the router.
@@ -21,12 +23,16 @@ type Options struct {
 	PublicRead bool
 	// MaxUploadBytes limits import uploads (default 64 MiB).
 	MaxUploadBytes int64
+	// Translator is the machine translation provider (nil: only dry runs of /admin/translations/machine).
+	Translator translate.Provider
 }
 
 // NewRouter builds the HTTP router.
 //
 //	/health, /health/ready
-//	/api/v1/sources, /api/v1/categories[/tree|/:ref|/:ref/children|/:ref/attributes], /api/v1/classifier/stats
+//	/api/v1/sources, /api/v1/categories[/tree|/:ref|/:ref/children|/:ref/attributes|/:ref/filters], /api/v1/classifier/stats
+//	/api/v1/attributes[/:ref|/:ref/options], /api/v1/attribute-groups, /api/v1/units[/convert], /api/v1/products
+//	/api/v1/overview, /api/v1/brands, /manufacturers, /sellers, /countries, /data-sources (catalog management UI)
 //	/api/v1/admin/... (Bearer token with role permissions)
 func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options) *gin.Engine {
 	if opt.MaxUploadBytes <= 0 {
@@ -55,9 +61,31 @@ func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options
 	read.GET("/categories/:ref", cat.Get)
 	read.GET("/categories/:ref/children", cat.Children)
 	read.GET("/categories/:ref/attributes", cat.Attributes)
+	read.GET("/categories/:ref/filters", cat.Filters)
 	read.GET("/classifier/stats", cat.Stats)
+	read.GET("/attributes", cat.ListAttributes)
+	read.GET("/attributes/:ref", cat.GetAttribute)
+	read.GET("/attributes/:ref/options", cat.AttributeOptions)
+	read.GET("/attribute-groups", cat.AttributeGroups)
+	read.GET("/units", cat.Units)
+	read.GET("/units/convert", cat.ConvertUnit)
+	read.GET("/products", cat.Products)
+	// catalog management UI: overview and reference lists
+	mg := Manage{Store: &catalog.Store{Pool: pool}, Classifier: store, Log: log}
+	read.GET("/overview", mg.Overview)
+	read.GET("/brands", mg.Brands)
+	read.GET("/brands/:ref", mg.Brand)
+	read.GET("/products/:ref", mg.PublicProduct)
+	read.GET("/cities", mg.Cities)
+	read.GET("/storefront/categories", mg.StoreCategories)
+	read.GET("/manufacturers", mg.Manufacturers)
+	read.GET("/sellers", mg.Sellers)
+	read.GET("/countries", mg.Countries)
+	read.GET("/data-sources", mg.DataSources)
+	read.GET("/attributes/:ref/categories", mg.AttributeCategories)
+	read.GET("/categories/:ref/stats", mg.CategoryStats)
 
-	adm := Admin{Store: store, Log: log, MaxUploadBytes: opt.MaxUploadBytes}
+	adm := Admin{Store: store, Log: log, MaxUploadBytes: opt.MaxUploadBytes, Translator: opt.Translator}
 	a := v1.Group("/admin")
 	a.GET("/me", need(domain.PermCatalogRead), adm.Me)
 	a.GET("/mappings", need(domain.PermMappingRead), adm.Mappings)
@@ -70,6 +98,51 @@ func NewRouter(pool *pgxpool.Pool, version string, log *slog.Logger, opt Options
 	a.POST("/sources/:code/adopt", need(domain.PermImportRun), adm.Adopt)
 	a.POST("/imports/categories", need(domain.PermImportRun), adm.Import)
 	a.GET("/import-jobs/:id", need(domain.PermImportRead), adm.Job)
+	// category review: branches and single categories
+	a.POST("/categories/:id/revoke-placement", need(domain.PermCatalogWrite), adm.RevokePlacement)
+	a.POST("/categories/:id/active", need(domain.PermCatalogWrite), adm.SetCategoryActive)
+	a.GET("/categories/:id/review", need(domain.PermMappingRead), adm.ReviewSummary)
+	a.POST("/categories/:id/confirm-bindings", need(domain.PermMappingConfirm), adm.ConfirmBindings)
+	// attributes
+	a.POST("/imports/attributes", need(domain.PermImportRun), adm.ImportAttributes)
+	a.POST("/sources/:code/attributes/match", need(domain.PermImportRun), adm.MatchAttributes)
+	a.POST("/sources/:code/attributes/adopt", need(domain.PermImportRun), adm.AdoptAttributes)
+	a.POST("/sources/:code/attributes/bind", need(domain.PermImportRun), adm.BindAttributes)
+	a.POST("/sources/:code/kaspi-attributes/load", need(domain.PermImportRun), adm.LoadKaspiAttributes)
+	a.GET("/attribute-mappings", need(domain.PermMappingRead), adm.AttributeMappings)
+	a.POST("/attribute-mappings/:id/confirm", need(domain.PermMappingConfirm), adm.ConfirmAttributeMapping)
+	a.POST("/attribute-mappings/:id/reject", need(domain.PermMappingConfirm), adm.RejectAttributeMapping)
+	a.GET("/external-attributes", need(domain.PermMappingRead), adm.ExternalAttributes)
+	a.POST("/external-attributes/:id/map", need(domain.PermMappingConfirm), adm.MapExternalAttribute)
+	a.GET("/external-values", need(domain.PermMappingRead), adm.ExternalValues)
+	a.POST("/external-values/:id/review", need(domain.PermMappingConfirm), adm.ReviewExternalValue)
+	a.POST("/attributes/:id/status", need(domain.PermCatalogWrite), adm.SetAttributeStatus)
+	// synonyms (ru/kk/en) and translations
+	a.GET("/synonyms", need(domain.PermMappingRead), adm.Synonyms)
+	a.POST("/synonyms", need(domain.PermCatalogWrite), adm.AddSynonym)
+	a.POST("/synonyms/import", need(domain.PermCatalogWrite), adm.ImportSynonyms)
+	a.POST("/synonyms/:entity/:id/review", need(domain.PermTranslationReview), adm.ReviewSynonym)
+	a.DELETE("/synonyms/:entity/:id", need(domain.PermCatalogWrite), adm.DeleteSynonym)
+	a.GET("/translations", need(domain.PermTranslationReview), adm.TranslationQueue)
+	a.POST("/translations/machine", need(domain.PermImportRun), adm.MachineTranslate)
+	a.POST("/translations/:entity/:id/:locale/review", need(domain.PermTranslationReview), adm.ReviewTranslation)
+
+	// catalog management: products (all statuses), editing of categories, attributes, options, bindings
+	a.GET("/products", need(domain.PermCatalogRead), mg.Products)
+	a.GET("/products/:id", need(domain.PermCatalogRead), mg.Product)
+	a.POST("/products", need(domain.PermCatalogWrite), mg.CreateProduct)
+	a.PUT("/products/:id", need(domain.PermCatalogWrite), mg.UpdateProduct)
+	a.PUT("/products/:id/attributes", need(domain.PermCatalogWrite), mg.SaveProductValues)
+	a.POST("/categories", need(domain.PermCatalogWrite), mg.CreateCategory)
+	a.PATCH("/categories/:id", need(domain.PermCatalogWrite), mg.UpdateCategory)
+	a.POST("/categories/:id/attributes", need(domain.PermCatalogWrite), mg.BindAttribute)
+	a.DELETE("/categories/:id/attributes/:attr", need(domain.PermCatalogWrite), mg.UnbindAttribute)
+	a.POST("/attributes", need(domain.PermCatalogWrite), mg.CreateAttribute)
+	a.PATCH("/attributes/:id", need(domain.PermCatalogWrite), mg.UpdateAttribute)
+	a.POST("/attributes/:id/options", need(domain.PermCatalogWrite), mg.CreateOption)
+	a.PATCH("/attribute-options/:id", need(domain.PermCatalogWrite), mg.UpdateOption)
+	a.POST("/attribute-groups", need(domain.PermCatalogWrite), mg.CreateGroup)
+	a.GET("/import-jobs", need(domain.PermImportRead), mg.ImportJobs)
 
 	r.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "not_found"}) })
 	return r

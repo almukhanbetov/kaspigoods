@@ -195,6 +195,10 @@ func TestAPI_AdminAuthAndReview(t *testing.T) {
 	code, body = api.postJSON("/api/v1/admin/categories/"+strconv.FormatInt(h, 10)+"/confirm-placement", bootstrap, `{"subtree": true}`)
 	require.Equal(t, http.StatusOK, code)
 	require.EqualValues(t, 5, body["confirmed"])
+	// a confirmed category of a source with unverified terms of use is license_pending, not real (STAGE 04)
+	require.Equal(t, "license_pending", scalar[string](t, pool, `SELECT data_class FROM category_data_classes WHERE category_id = $1`, k1))
+	_, err := pool.Exec(context.Background(), `UPDATE data_sources SET license_status = 'verified', usage_scope = 'production' WHERE code = 'supplier_a'`)
+	require.NoError(t, err)
 	require.Equal(t, "real", scalar[string](t, pool, `SELECT data_class FROM category_data_classes WHERE category_id = $1`, k1))
 
 	// upload: CSV import by the importer role, then the job report
