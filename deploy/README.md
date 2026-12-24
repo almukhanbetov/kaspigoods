@@ -36,9 +36,12 @@ sudo install -d -o root -g root    -m 0755 /opt/kaspigoods/bin
 sudo install -d -o qurylys -g qurylys -m 0700 /opt/kaspigoods/state /opt/kaspigoods/backups
 sudo install -o root -g root -m 0644 /tmp/docker-compose.prod.yml   /opt/kaspigoods/docker-compose.prod.yml
 sudo install -o root -g root -m 0755 /tmp/kaspigoods-remote.sh      /opt/kaspigoods/bin/kaspigoods-remote.sh
-install -m 0600 /tmp/env.production.example /opt/kaspigoods/.env    # владелец qurylys
-# заполнить POSTGRES_PASSWORD и ADMIN_BOOTSTRAP_TOKEN: openssl rand -hex 32
-nano /opt/kaspigoods/.env
+# .env: файл создаёт root (каталог не доступен qurylys на запись), владелец — qurylys, права 600
+sudo install -o qurylys -g qurylys -m 0600 /dev/null /opt/kaspigoods/.env
+# заполнение случайными значениями (запись в существующий файл; значения на экран не выводятся)
+sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
+    -e "s/^ADMIN_BOOTSTRAP_TOKEN=.*/ADMIN_BOOTSTRAP_TOKEN=$(openssl rand -hex 32)/" \
+    /tmp/env.production.example > /opt/kaspigoods/.env
 /opt/kaspigoods/bin/kaspigoods-remote.sh check
 ```
 
