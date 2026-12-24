@@ -14,7 +14,7 @@ IMPORTER := $(GO) run ./cmd/importer
         fetch-google classifier-google kaspi-categories kaspi-attributes classifier-stats \
         core-attributes core-synonyms kaspi-load-attributes demo-supplier mt-dry-run \
         products-template products-dry-run \
-        ui-install ui-dev ui-build ui-start ui-test ui-e2e ui-token
+        ui-install ui-dev ui-build ui-start ui-test ui-e2e ui-token admin-create
 
 help: ## список целей
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -152,8 +152,11 @@ ui-start: ## запуск собранного frontend
 ui-test: ## unit-тесты frontend
 	cd frontend && npm test
 
-ui-e2e: ## браузерные e2e-тесты (нужны запущенные API и UI; KG_UI_TOKEN — токен admin)
+ui-e2e: ## браузерные e2e-тесты (нужны запущенные API и UI; KG_UI_LOGIN, KG_UI_PASSWORD, KG_UI_TOKEN)
 	cd frontend && KG_UI_URL=http://127.0.0.1:$(UI_PORT) npm run test:e2e
 
-ui-token: ## выпустить токен администратора для интерфейса (показывается один раз)
+admin-create: ## создать учётную запись для /admin, пароль спросит терминал: make admin-create LOGIN=… [ROLE=admin|operator|viewer] [NAME=…]
+	$(IMPORTER) users create --login "$(LOGIN)" --role "$(or $(ROLE),admin)" --name "$(NAME)"
+
+ui-token: ## выпустить API-токен роли admin для интеграций и e2e-тестов (показывается один раз)
 	$(IMPORTER) clients create --name ui-admin-$$(date +%s) --role admin --expires 2160h

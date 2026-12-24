@@ -2,7 +2,7 @@ import axios from "axios";
 import { getLang, type Lang } from "./api";
 
 /**
- * Публичная витрина: клиент без токена администратора (только публичное чтение), типы ответов
+ * Публичная витрина: клиент без входа администратора (только публичное чтение), типы ответов
  * storefront-endpoint'ов, словарь интерфейса ru/kk/en и разбор параметров фильтров из URL.
  */
 export const storeApi = axios.create({ baseURL: "/api/v1", timeout: 60_000 });

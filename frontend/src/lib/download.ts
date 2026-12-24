@@ -11,7 +11,7 @@ export function saveBlob(data: Blob | string, name: string, type = "text/csv;cha
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Скачивание через axios: ссылка <a href> не передала бы токен администратора. */
+/** Скачивание через axios: ошибку (истёкшая сессия, нет права) можно показать на странице. */
 export async function downloadFile(path: string, name: string) {
   const r = await api.get<Blob>(path, { responseType: "blob" });
   saveBlob(r.data, name);

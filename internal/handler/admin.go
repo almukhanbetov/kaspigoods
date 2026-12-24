@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,47 +9,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"kaspigoods/internal/apiauth"
 	"kaspigoods/internal/classifier"
 	"kaspigoods/internal/domain"
 	"kaspigoods/internal/productimport"
 	"kaspigoods/internal/translate"
 )
-
-const principalKey = "kaspigoods.principal"
-
-// RequirePermission authenticates "Authorization: Bearer <token>" and checks one permission.
-func RequirePermission(a apiauth.Authenticator, log *slog.Logger, perm domain.Permission) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if v, ok := c.Get(principalKey); ok {
-			if !v.(domain.Principal).Can(perm) {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden", "missing_permission": perm})
-			}
-			return
-		}
-		h := c.GetHeader("Authorization")
-		token, ok := strings.CutPrefix(h, "Bearer ")
-		if !ok {
-			c.Header("WWW-Authenticate", `Bearer realm="kaspigoods"`)
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "message": "Bearer token required"})
-			return
-		}
-		p, err := a.Authenticate(c, token)
-		if errors.Is(err, apiauth.ErrUnauthorized) {
-			c.Header("WWW-Authenticate", `Bearer realm="kaspigoods", error="invalid_token"`)
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "message": err.Error()})
-			return
-		}
-		if err != nil {
-			writeErr(c, log, err)
-			return
-		}
-		c.Set(principalKey, p)
-		if !p.Can(perm) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden", "missing_permission": perm})
-		}
-	}
-}
 
 func principal(c *gin.Context) domain.Principal {
 	v, _ := c.Get(principalKey)
@@ -60,7 +23,7 @@ func principal(c *gin.Context) domain.Principal {
 
 func actor(c *gin.Context) classifier.Actor {
 	p := principal(c)
-	return classifier.Actor{Type: "api_client", ID: p.Name}
+	return classifier.Actor{Type: p.ActorType(), ID: p.Name}
 }
 
 // Admin serves the operator API.
@@ -216,7 +179,7 @@ func (h Admin) Adopt(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	res, issues, err := h.Store.Adopt(c, c.Param("code"), classifier.AdoptOptions{Root: body.Root,
-		DuplicateThreshold: body.Threshold, Actor: "api_client:" + principal(c).Name})
+		DuplicateThreshold: body.Threshold, Actor: principal(c).Actor()})
 	if err != nil {
 		writeErr(c, h.Log, err)
 		return
@@ -279,7 +242,7 @@ func (h Admin) Import(c *gin.Context) {
 		return
 	}
 	res, err := h.Store.ImportNodes(c, nodes, issues, classifier.ImportOptions{
-		Source: src, JobType: jobType(format), InputRef: strings.Join(names, ","), Actor: "api_client:" + principal(c).Name,
+		Source: src, JobType: jobType(format), InputRef: strings.Join(names, ","), Actor: principal(c).Actor(),
 		Full: formBool(c, "full"), DryRun: formBool(c, "dry_run"), Strict: formBool(c, "strict"),
 		Match: formBool(c, "match"), Adopt: formBool(c, "adopt"), AdoptRoot: c.PostForm("adopt_root"),
 	})

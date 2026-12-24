@@ -4,7 +4,7 @@ import { Check, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useSettings } from "@/components/settings";
-import { Button, Card, Code, DemoBadge, ErrorBox, Notice, PageHeader, Pagination, Select, Spinner, StatusBadge, Table, Tabs, Td } from "@/components/ui";
+import { Button, Card, Code, DemoBadge, ErrorBox, PageHeader, Pagination, Select, Spinner, StatusBadge, Table, Tabs, Td } from "@/components/ui";
 import { api, errorDetail, errorMessage, type Page } from "@/lib/api";
 import { dataTypeLabels, label } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
@@ -55,13 +55,6 @@ export default function MappingsPage() {
   return (
     <div>
       <PageHeader title="Сопоставление категорий" sub="Предложения автосопоставления внешних классификаторов с каталогом KASPIGOODS; решение принимает оператор" />
-      {!me && (
-        <div className="mb-3">
-          <Notice tone="amber">
-            Очередь сопоставлений доступна через защищённый API: укажите токен в разделе <Link href="/admin/settings" className="underline">«Настройки»</Link>.
-          </Notice>
-        </div>
-      )}
       <Card>
         <Tabs
           tabs={[

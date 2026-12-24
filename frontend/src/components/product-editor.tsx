@@ -138,7 +138,7 @@ export function ProductEditor({ card, onSaved }: { card?: ProductCard; onSaved?:
     return JSON.stringify(toValueInputs(values, eff.attrs, variantsCount)) !== JSON.stringify(toValueInputs(formFromCard(card), eff.attrs, variantsCount)) || orphanNames.length > 0;
   }, [values, card, eff.attrs, variantsCount, orphanNames]);
 
-  const write = can("catalog:write");
+  const write = can("product:write");
   const canSave = write && !!draft.primary && !!draft.names.ru.trim() && !eff.loading && (isNew || generalChanged || valuesChanged);
 
   const save = async () => {
@@ -216,7 +216,7 @@ export function ProductEditor({ card, onSaved }: { card?: ProductCard; onSaved?:
           <span className="text-sm text-slate-600">Новый товар создаётся как черновик с вариантом по умолчанию</span>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {!write && <span className="text-xs text-amber-700">нужен токен с правом catalog:write</span>}
+          {!write && <span className="text-xs text-amber-700">нужно право product:write</span>}
           {card && (generalChanged || valuesChanged) && <Badge tone="amber">есть несохранённые изменения</Badge>}
           {card && (generalChanged || valuesChanged) && (
             <Button

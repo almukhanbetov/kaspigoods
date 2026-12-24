@@ -41,6 +41,7 @@ const usage = `usage:
   importer categories ...              classifier import, matching, adoption, review (see: importer categories)
   importer kaspi categories|attributes Kaspi classifier API (GET only; fixtures without KASPI_API_TOKEN)
   importer clients create|list|revoke  admin API tokens
+  importer users ...                   administrator accounts: login, role, password, sessions (see: importer users)
   importer translations export|import  kk/en translation exchange (CSV)
   importer translations machine|queue|review  machine translation (kk drafts) and operator review
   importer attributes ...              attribute classifier: import, matching, adoption, bindings, review
@@ -117,6 +118,8 @@ func run(args []string) error {
 		return translationsCmd(ctx, pool, args[1:])
 	case "attributes":
 		return attributesCmd(ctx, pool, args[1:])
+	case "users":
+		return usersCmd(ctx, pool, cfg, args[1:])
 	case "products":
 		return productsCmd(ctx, pool, args[1:])
 	case "synonyms":

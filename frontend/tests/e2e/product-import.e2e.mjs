@@ -1,6 +1,7 @@
 // Сквозная проверка импорта товаров из Excel (STAGE 05) в настоящем браузере.
 //
-//   KG_E2E_PRODUCT_IMPORT=1 KG_UI_URL=http://127.0.0.1:3011 KG_UI_TOKEN=<admin token> npm run test:e2e
+//   KG_E2E_PRODUCT_IMPORT=1 KG_UI_URL=http://127.0.0.1:3011 KG_UI_LOGIN=<логин admin> KG_UI_PASSWORD=<пароль> \
+//   KG_UI_TOKEN=<API-токен admin для сверки данных> npm run test:e2e
 //
 // ВНИМАНИЕ: тест записывает товары, источник и продавца. Запускайте его только на отдельной тестовой копии БД;
 // без KG_E2E_PRODUCT_IMPORT=1 он пропускается. Все данные вымышленные.
@@ -11,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright-core";
+import { signIn } from "./login.mjs";
 import { xlsx } from "./xlsx.mjs";
 
 const URL = process.env.KG_UI_URL ?? "http://127.0.0.1:3001";
@@ -77,11 +79,10 @@ describe("Импорт товаров из Excel", { skip }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: "ru-RU", acceptDownloads: true });
     page = await ctx.newPage();
     page.setDefaultTimeout(15_000);
+    await signIn(page, URL);
     page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && errors.push(`console: ${m.text()}`));
     page.on("response", (r) => r.status() >= 400 && r.status() !== 422 && errors.push(`http ${r.status()} ${r.url()}`));
-    await page.goto(URL);
-    await page.evaluate((t) => localStorage.setItem("kaspigoods.token", t), TOKEN);
   });
   after(async () => browser?.close());
 
@@ -198,8 +199,8 @@ describe("Импорт товаров из Excel", { skip }, () => {
 
   test("сопоставление группы и классификация товаров", async () => {
     await page.getByRole("tab", { name: /Группы/ }).click();
-    const row = page.locator("main tr", { hasText: GROUP }).last();
-    await row.getByRole("button", { name: "Сопоставить" }).click();
+    // название группы есть и в очереди проверки: нужна строка с кнопкой сопоставления
+    await page.locator("main tr", { hasText: GROUP }).getByRole("button", { name: "Сопоставить" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByPlaceholder("Поиск по названию, синониму, коду…").fill("Смартфоны");
     await dlg.locator("li", { hasText: "demo.phones.smartphones" }).first().click();
@@ -214,7 +215,10 @@ describe("Импорт товаров из Excel", { skip }, () => {
     const was = (await api(`/admin/product-reviews?source=${SOURCE}`)).total;
     const card = page.locator("main > div > div", { hasText: "Ручная проверка товаров" }).last();
     await openProducts();
+    const filtered = page.waitForResponse((r) => r.url().includes("/admin/product-reviews") && r.url().includes("CODE_MISSING"));
     await card.getByLabel("Причина").selectOption("CODE_MISSING");
+    await filtered;
+    await page.waitForFunction((t) => [...document.querySelectorAll("tbody tr")].filter((r) => r.textContent.includes(t)).length <= 1, `Е2Е товар два ${run}`);
     const row = card.locator("tbody tr", { hasText: `Е2Е товар два ${run}` });
     // очередь общая: нужная запись может быть не на первой странице
     while ((await row.count()) === 0) {

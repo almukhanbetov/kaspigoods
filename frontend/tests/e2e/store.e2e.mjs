@@ -47,6 +47,7 @@ before(async () => {
   page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("response", (r) => {
+    if (r.status() === 401 && r.url().includes("/auth/me")) return; // страница входа: сессии ещё нет
     if (r.status() >= 400 && !(expected404 && r.status() === 404)) errors.push(`http ${r.status()} ${r.url()}`);
   });
   await page.goto(URL);
@@ -277,13 +278,12 @@ test("Языки: KK переводит интерфейс и данные", asy
 test("Переход между витриной и интерфейсом управления", async () => {
   await page.goto(URL);
   await page.getByRole("link", { name: "Управление" }).first().click();
-  await page.waitForURL(/\/admin$/);
-  await page.getByText("Подтверждённые и неподтверждённые записи").waitFor();
-  await page.getByRole("link", { name: "Витрина" }).click();
+  // без входа управление закрыто: открывается страница входа, с неё можно вернуться на витрину
+  await page.waitForURL(/\/admin\/login$/);
+  await page.getByRole("heading", { name: "Вход в управление каталогом" }).waitFor();
+  await page.getByRole("link", { name: "На витрину" }).click();
   await page.waitForURL((u) => new globalThis.URL(u).pathname === "/");
   await page.getByRole("search").waitFor();
-  await page.goto(`${URL}/admin/categories`);
-  await page.locator("main").getByText("Категории").first().waitFor();
 });
 
 test("Неопубликованный товар не показывается; несуществующий — сообщение", async () => {

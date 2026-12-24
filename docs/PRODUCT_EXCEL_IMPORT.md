@@ -6,7 +6,7 @@
 
 ## 1. Инструкция администратора
 
-Нужен токен с правами `import:run` и `import:read` (роли `admin`, `importer`). Для сопоставления групп и очереди проверки — `mapping:confirm`; для нового продавца и перезаписи правок редактора — `catalog:write`.
+Войдите на `/admin/login`. Нужны права `import:run` и `import:read` (роли `admin` и `operator`; для API-токенов — `admin` и `importer`). Для сопоставления групп и очереди проверки — `mapping:confirm`; для нового продавца и перезаписи правок редактора — `catalog:write`.
 
 1. Сделайте резервную копию (раздел 2).
 2. Откройте `/admin/import`, в поле «Что импортируем» выберите «Товары из Excel».
@@ -134,5 +134,5 @@ cd /opt/kaspigoods && docker compose -f docker-compose.prod.yml exec -T postgres
 ```bash
 make test-unit && make test-integration && make ui-test
 # e2e пишет в БД: только на отдельной копии
-cd frontend && KG_E2E_PRODUCT_IMPORT=1 KG_UI_URL=http://127.0.0.1:3011 KG_UI_TOKEN=… npm run test:e2e
+cd frontend && KG_E2E_PRODUCT_IMPORT=1 KG_UI_URL=http://127.0.0.1:3011 KG_UI_LOGIN=… KG_UI_PASSWORD=… KG_UI_TOKEN=… npm run test:e2e
 ```

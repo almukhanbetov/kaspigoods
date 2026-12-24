@@ -289,7 +289,7 @@ func (h Admin) ImportAttributes(c *gin.Context) {
 		return
 	}
 	res, err := h.Store.ImportAttributes(c, set, issues, classifier.AttrImportOptions{Source: src, CategorySource: c.PostForm("category_source"),
-		JobType: jobType(format), InputRef: strings.Join(names, ","), Actor: "api_client:" + principal(c).Name,
+		JobType: jobType(format), InputRef: strings.Join(names, ","), Actor: principal(c).Actor(),
 		Full: formBool(c, "full"), DryRun: formBool(c, "dry_run"), Strict: formBool(c, "strict"), Match: formBool(c, "match"),
 		Adopt: formBool(c, "adopt"), Bind: formBool(c, "bind"), OptionsPolicy: c.PostForm("options_policy")})
 	status := http.StatusOK
@@ -333,7 +333,7 @@ func (h Admin) AdoptAttributes(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	res, issues, err := h.Store.AdoptAttributes(c, c.Param("code"), classifier.AttrAdoptOptions{OptionsPolicy: body.OptionsPolicy,
-		Actor: "api_client:" + principal(c).Name})
+		Actor: principal(c).Actor()})
 	if err != nil {
 		writeErr(c, h.Log, err)
 		return
@@ -343,7 +343,7 @@ func (h Admin) AdoptAttributes(c *gin.Context) {
 
 // BindAttributes: POST /admin/sources/:code/attributes/bind — synchronise category bindings from the source.
 func (h Admin) BindAttributes(c *gin.Context) {
-	res, issues, err := h.Store.SyncBindings(c, c.Param("code"), "api_client:"+principal(c).Name)
+	res, issues, err := h.Store.SyncBindings(c, c.Param("code"), principal(c).Actor())
 	if err != nil {
 		writeErr(c, h.Log, err)
 		return
@@ -365,7 +365,7 @@ func (h Admin) LoadKaspiAttributes(c *gin.Context) {
 		Full  bool `json:"full"`
 	}
 	_ = c.ShouldBindJSON(&body)
-	res, err := h.Store.LoadKaspiAttributes(c, code, classifier.AttrImportOptions{Actor: "api_client:" + principal(c).Name,
+	res, err := h.Store.LoadKaspiAttributes(c, code, classifier.AttrImportOptions{Actor: principal(c).Actor(),
 		Match: body.Match, Adopt: body.Adopt, Full: body.Full})
 	if err != nil && res.JobID == 0 {
 		writeErr(c, h.Log, err)
@@ -710,7 +710,7 @@ func (h Admin) MachineTranslate(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	res, err := h.Store.MachineTranslate(c, h.Translator, classifier.MTOptions{Entities: body.Entities, From: body.From, To: body.To,
-		RootID: body.RootID, Source: body.Source, Limit: body.Limit, DryRun: body.DryRun, Actor: "api_client:" + principal(c).Name})
+		RootID: body.RootID, Source: body.Source, Limit: body.Limit, DryRun: body.DryRun, Actor: principal(c).Actor()})
 	if errors.Is(err, translate.ErrNotConfigured) {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "translation_not_configured", "message": err.Error()})
 		return

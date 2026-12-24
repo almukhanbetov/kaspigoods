@@ -8,7 +8,7 @@ import {
   FolderTree,
   GitCompare,
   Home,
-  KeyRound,
+  LogOut,
   Layers,
   ListChecks,
   Menu,
@@ -19,12 +19,14 @@ import {
   Store,
   Tag,
   Upload,
+  UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import axios from "axios";
 import { type Lang } from "@/lib/api";
+import { translator } from "@/lib/i18n";
 import { useSettings } from "./settings";
 import { cx } from "./ui";
 
@@ -94,7 +96,9 @@ function Breadcrumbs() {
 // ---------- layout ----------
 
 function Header({ onMenu }: { onMenu: () => void }) {
-  const { lang, setLang, me, token, meError } = useSettings();
+  const { lang, setLang, me, signOut } = useSettings();
+  const t = translator(lang);
+  const [leaving, setLeaving] = useState(false);
   const [health, setHealth] = useState<"ok" | "down" | "?">("?");
   useEffect(() => {
     const check = () =>
@@ -103,8 +107,8 @@ function Header({ onMenu }: { onMenu: () => void }) {
         .then(() => setHealth("ok"))
         .catch(() => setHealth("down"));
     check();
-    const t = setInterval(check, 30_000);
-    return () => clearInterval(t);
+    const timer = setInterval(check, 30_000);
+    return () => clearInterval(timer);
   }, []);
   return (
     <header className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-slate-200 bg-white px-3">
@@ -125,14 +129,6 @@ function Header({ onMenu }: { onMenu: () => void }) {
           <span className={cx("h-2 w-2 rounded-full", health === "ok" ? "bg-emerald-500" : health === "down" ? "bg-rose-500" : "bg-slate-300")} />
           <span className="hidden sm:inline">{health === "ok" ? "API и БД доступны" : health === "down" ? "API недоступен" : "…"}</span>
         </span>
-        <Link
-          href="/admin/settings"
-          className={cx("flex items-center gap-1 rounded px-2 py-1", me ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800")}
-          title={me ? `Роль: ${me.role}` : meError ?? "Токен не задан: только просмотр"}
-        >
-          <KeyRound className="h-3.5 w-3.5" />
-          {me ? me.name : token ? "токен не принят" : "только просмотр"}
-        </Link>
         <div className="flex overflow-hidden rounded-md border border-slate-300" role="group" aria-label="Язык данных">
           {(["ru", "kk", "en"] as Lang[]).map((l) => (
             <button
@@ -145,6 +141,34 @@ function Header({ onMenu }: { onMenu: () => void }) {
             </button>
           ))}
         </div>
+        {me && (
+          <>
+            <Link
+              href="/admin/settings"
+              className="flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-slate-700 hover:bg-slate-100"
+              title={`${me.login} · ${t.maybe(`role.${me.role}`) ?? me.role}`}
+              data-testid="account"
+            >
+              <UserRound className="h-4 w-4 shrink-0 text-sky-600" />
+              <span className="hidden max-w-40 truncate font-medium sm:inline">{me.name}</span>
+              <span className="hidden rounded bg-slate-100 px-1.5 py-px text-[11px] text-slate-600 md:inline">{t.maybe(`role.${me.role}`) ?? me.role}</span>
+            </Link>
+            <button
+              type="button"
+              disabled={leaving}
+              onClick={() => {
+                setLeaving(true);
+                signOut().catch(() => setLeaving(false));
+              }}
+              className="flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              aria-label={t("auth.logout")}
+              title={t("auth.logout")}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t("auth.logout")}</span>
+            </button>
+          </>
+        )}
       </div>
     </header>
   );

@@ -69,7 +69,7 @@ export default function ProductsPage() {
         sub="Товарный каталог: все статусы (черновики, на проверке, опубликованные)"
         actions={
           <Link href="/admin/products/new">
-            <Button variant="primary" disabled={!can("catalog:write")}>
+            <Button variant="primary" disabled={!can("product:write")}>
               <Plus className="h-4 w-4" /> Новый товар
             </Button>
           </Link>

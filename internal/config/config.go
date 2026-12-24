@@ -27,6 +27,9 @@ type HTTP struct {
 	// PublicRead: catalog read endpoints without a token; false requires catalog:read.
 	PublicRead  bool  `env:"API_PUBLIC_READ" envDefault:"true"`
 	MaxUploadMB int64 `env:"API_MAX_UPLOAD_MB" envDefault:"64"`
+	// Administrator sessions: absolute lifetime and the allowed time without requests.
+	SessionTTL  time.Duration `env:"ADMIN_SESSION_TTL" envDefault:"12h"`
+	SessionIdle time.Duration `env:"ADMIN_SESSION_IDLE" envDefault:"2h"`
 }
 
 // Kaspi holds settings of the read-only Kaspi classification API client.
@@ -97,6 +100,9 @@ func (c Config) Validate() error {
 	}
 	if c.DB.MaxConns < 1 || c.DB.MinConns < 0 || c.DB.MinConns > c.DB.MaxConns {
 		return fmt.Errorf("config: invalid DB_MIN_CONNS/DB_MAX_CONNS")
+	}
+	if c.HTTP.SessionIdle < time.Minute || c.HTTP.SessionTTL < c.HTTP.SessionIdle || c.HTTP.SessionTTL > 30*24*time.Hour {
+		return fmt.Errorf("config: ADMIN_SESSION_IDLE must be >= 1m and <= ADMIN_SESSION_TTL (<= 720h)")
 	}
 	if c.Import.BatchSize < 1 || c.Import.BatchSize > 100000 {
 		return fmt.Errorf("config: IMPORT_BATCH_SIZE must be in 1..100000")

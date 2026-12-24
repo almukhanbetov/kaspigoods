@@ -115,3 +115,19 @@ KG_IMAGE_TAG=$(cat state/current_tag) docker compose -p kaspigoods -f docker-com
 # первичное наполнение справочниками (по решению владельца данных):
 KG_IMAGE_TAG=$(cat state/current_tag) docker compose -p kaspigoods -f docker-compose.prod.yml --env-file .env run --rm --entrypoint /app/importer migrate seed reference
 ```
+
+### Учётные записи /admin (STAGE 06)
+
+Готового администратора и пароля по умолчанию нет. Пароль команда спрашивает в терминале и не показывает; передать его
+аргументом, переменной или через pipe нельзя.
+
+```bash
+cd /opt/kaspigoods
+kg() { KG_IMAGE_TAG=$(cat state/current_tag) docker compose -p kaspigoods -f docker-compose.prod.yml --env-file .env \
+       run --rm --no-deps --entrypoint /app/importer migrate "$@"; }
+kg users create --login ЛОГИН --role admin --name "Имя"
+kg users list
+kg users set-password --login ЛОГИН      # новый пароль, все сессии завершаются
+kg users disable --login ЛОГИН           # закрыть доступ, все сессии завершаются
+kg users events --limit 50               # журнал входов
+```
